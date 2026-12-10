@@ -7,6 +7,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { FilesPage } from "./features/files/FilesPage";
 import { BlobsPage } from "./features/blobs/BlobsPage";
+import { DbPage } from "./features/db/DbPage";
 
 function RequireTenantUser({ children }: { children: React.ReactNode }) {
   const { token, me, isLoading } = useAuth();
@@ -73,15 +74,6 @@ function TenantRedirect() {
   );
 }
 
-function SurfacePlaceholder({ title }: { title: string }) {
-  const { tenant, app } = useParams();
-  return (
-    <div className="grid flex-1 place-items-center p-6 text-center text-xs text-fg-muted">
-      {title} for {tenant}/{app}
-    </div>
-  );
-}
-
 export function App() {
   return (
     <BrowserRouter>
@@ -144,11 +136,51 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db/*"
+          path="/:tenant/:app/db"
           element={
             <RequireTenantUser>
               <AppShell>
-                <SurfacePlaceholder title="Database Studio" />
+                <DbPage section="tables" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:app/db/tables/:table"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <DbPage section="tables" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:app/db/tables/:table/views/:viewId"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <DbPage section="tables" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:app/db/sql"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <DbPage section="sql" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:app/db/schema"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <DbPage section="schema" />
               </AppShell>
             </RequireTenantUser>
           }

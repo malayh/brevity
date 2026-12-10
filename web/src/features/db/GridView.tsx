@@ -1,0 +1,435 @@
+import { useMemo, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { Archive, ChevronDown, ChevronRight, FileCode, Maximize2 } from "lucide-react";
+import type { ColumnSchema, TableSchema } from "../../lib/api";
+import { coerceColumnValue, formatCellForInput } from "./RecordDrawer";
+import { parseSurfaceRef } from "./CrossSurfaceModal";
+import type { AggregateFn, GroupBucket, RowHeightMode } from "./types";
+
+const ROW_HEIGHTS: Record<RowHeightMode, number> = {
+  short: 32,
+  medium: 38,
+  tall: 52,
+  extra: 72,
+};
+
+const AGG_FNS: AggregateFn[] = [
+  "count",
+  "count_empty",
+  "count_filled",
+  "count_unique",
+  "sum",
+  "avg",
+  "min",
+  "max",
+];
+
+type DisplayRow =
+  | { kind: "group"; groupKey: string; label: string; count: number; aggs: Record<string, unknown> }
+  | { kind: "data"; row: Record<string, unknown>; rowKey: string };
+
+export function GridView({
+  table,
+  rows,
+  groups,
+  groupBy,
+  hiddenColumns,
+  rowHeight,
+  aggregations,
+  aggregateResults,
+  selectedKeys,
+  onToggleSelect,
+  onInlinePatch,
+  onOpenDrawer,
+  onOpenSurfaceRef,
+  onChangeAggregation,
+}: {
+  table: TableSchema;
+  rows: Record<string, unknown>[];
+  groups: GroupBucket[] | null;
+  groupBy: string | null;
+  hiddenColumns: Set<string>;
+  rowHeight: RowHeightMode;
+  aggregations: Record<string, AggregateFn>;
+  aggregateResults: Record<string, unknown>;
+  selectedKeys: Set<string>;
+  onToggleSelect: (rowKey: string) => void;
+  onInlinePatch: (row: Record<string, unknown>, col: ColumnSchema, nextVal: unknown) => Promise<void>;
+  onOpenDrawer: (row: Record<string, unknown>) => void;
+  onOpenSurfaceRef: (ref: string) => void;
+  onChangeAggregation: (colName: string, fn: AggregateFn | "") => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [editing, setEditing] = useState<{ rowKey: string; col: string; value: string } | null>(null);
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
+  const [colWidths, setColWidths] = useState<Record<string, number>>({});
+  const canEdit = table.primary_key.length > 0;
+
+  const visibleCols = useMemo(
+    () => table.columns.filter((c) => !hiddenColumns.has(c.name)),
+    [table.columns, hiddenColumns],
+  );
+
+  const widthOf = (col: ColumnSchema) => {
+    if (colWidths[col.name]) return colWidths[col.name];
+    if (/uuid|timestamp/i.test(col.pg_type)) return 185;
+    if (/json|text/i.test(col.pg_type)) return 200;
+    return 140;
+  };
+
+  const startResize = (col: ColumnSchema, startX: number) => {
+    const startW = widthOf(col);
+    const onMove = (e: MouseEvent) => {
+      const next = Math.max(80, Math.min(520, startW + (e.clientX - startX)));
+      setColWidths((prev) => ({ ...prev, [col.name]: next }));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const rowKeyOf = (r: Record<string, unknown>, idx: number) =>
+    table.primary_key.length > 0
+      ? table.primary_key.map((k) => String(r[k] ?? "")).join("::")
+      : String(idx);
+
+  const displayRows = useMemo<DisplayRow[]>(() => {
+    if (!groupBy) {
+      return rows.map((row, idx) => ({ kind: "data", row, rowKey: rowKeyOf(row, idx) }));
+    }
+    const groupedMap = new Map<string, Record<string, unknown>[]>();
+    for (const r of rows) {
+      const k = r[groupBy] === null || r[groupBy] === undefined ? "(empty)" : String(r[groupBy]);
+      const bucket = groupedMap.get(k) ?? [];
+      bucket.push(r);
+      groupedMap.set(k, bucket);
+    }
+    const out: DisplayRow[] = [];
+    for (const [label, items] of groupedMap.entries()) {
+      const serverGroup = groups?.find(
+        (g) => (g.value === null || g.value === undefined ? "(empty)" : String(g.value)) === label,
+      );
+      out.push({
+        kind: "group",
+        groupKey: label,
+        label,
+        count: serverGroup?.count ?? items.length,
+        aggs: serverGroup?.aggregates ?? {},
+      });
+      if (!collapsedGroups.has(label)) {
+        items.forEach((row, idx) => {
+          out.push({ kind: "data", row, rowKey: rowKeyOf(row, idx) });
+        });
+      }
+    }
+    return out;
+  }, [rows, groupBy, groups, collapsedGroups]);
+
+  const commitEdit = async (row: Record<string, unknown>, col: ColumnSchema, raw: string) => {
+    setEditing(null);
+    const orig = formatCellForInput(row[col.name], col);
+    if (raw === orig) return;
+    const coerced = coerceColumnValue(raw, col);
+    await onInlinePatch(row, col, coerced);
+  };
+
+  const rowH = ROW_HEIGHTS[rowHeight];
+  const virtualizer = useVirtualizer({
+    count: displayRows.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => rowH,
+    overscan: 12,
+  });
+
+  const vItems = virtualizer.getVirtualItems();
+  const totalSize = virtualizer.getTotalSize();
+  const padTop = vItems.length > 0 ? vItems[0].start : 0;
+  const padBottom = vItems.length > 0 ? totalSize - vItems[vItems.length - 1].end : 0;
+  const totalCols = visibleCols.length + 2;
+  const totalWidth = 72 + visibleCols.reduce((sum, c) => sum + widthOf(c), 0);
+
+  const renderCell = (row: Record<string, unknown>, rowKey: string, col: ColumnSchema) => {
+    const val = row[col.name];
+    const currentEdit = editing && editing.rowKey === rowKey && editing.col === col.name ? editing : null;
+    const presets = col.enum_values ?? col.check_values;
+    const surfaceRef = parseSurfaceRef(val);
+
+    if (col.pg_type.startsWith("vector")) {
+      return (
+        <span className="inline-flex rounded bg-purple-500/15 px-1.5 py-0.5 font-mono text-[10px] text-purple-300">
+          {val ? col.pg_type : "NULL"}
+        </span>
+      );
+    }
+
+    if (/^bool/i.test(col.pg_type)) {
+      return (
+        <input
+          type="checkbox"
+          disabled={!canEdit || col.is_generated}
+          checked={Boolean(val)}
+          onChange={(e) => void onInlinePatch(row, col, e.target.checked)}
+        />
+      );
+    }
+
+    if (currentEdit) {
+      if (presets && presets.length > 0) {
+        return (
+          <select
+            autoFocus
+            value={currentEdit.value}
+            onChange={(e) => void commitEdit(row, col, e.target.value)}
+            onBlur={() => setEditing(null)}
+            className="h-6 w-full rounded border border-brand bg-canvas px-1.5 font-mono text-xs outline-none"
+          >
+            {col.nullable && <option value="">NULL</option>}
+            {presets.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        );
+      }
+      return (
+        <input
+          autoFocus
+          value={currentEdit.value}
+          onChange={(e) => setEditing({ rowKey: currentEdit.rowKey, col: currentEdit.col, value: e.target.value })}
+          onBlur={() => void commitEdit(row, col, currentEdit.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void commitEdit(row, col, currentEdit.value);
+            if (e.key === "Escape") setEditing(null);
+          }}
+          className="h-6 w-full rounded border border-brand bg-canvas px-1.5 font-mono text-xs outline-none"
+        />
+      );
+    }
+
+    if (surfaceRef) {
+      return (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenSurfaceRef(surfaceRef.raw);
+          }}
+          className="inline-flex max-w-full items-center gap-1 rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border hover:brightness-110 cursor-pointer"
+        >
+          {surfaceRef.surface === "blob" ? (
+            <Archive className="h-3 w-3 shrink-0" />
+          ) : (
+            <FileCode className="h-3 w-3 shrink-0" />
+          )}
+          <span className="truncate">{surfaceRef.path.split("/").pop()}</span>
+        </button>
+      );
+    }
+
+    if (presets && presets.length > 0 && val !== null && val !== undefined) {
+      return (
+        <span
+          onDoubleClick={() =>
+            canEdit &&
+            !col.is_generated &&
+            setEditing({ rowKey, col: col.name, value: formatCellForInput(val, col) })
+          }
+          className="inline-flex rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border"
+        >
+          {String(val)}
+        </span>
+      );
+    }
+
+    const rendered =
+      val === null || val === undefined
+        ? "NULL"
+        : typeof val === "object"
+          ? JSON.stringify(val)
+          : String(val);
+
+    return (
+      <div
+        onDoubleClick={() => {
+          if (!canEdit || col.is_generated) return;
+          if (/json/i.test(col.pg_type)) {
+            onOpenDrawer(row);
+            return;
+          }
+          setEditing({ rowKey, col: col.name, value: formatCellForInput(val, col) });
+        }}
+        title={rendered}
+        className={`truncate font-mono text-xs ${
+          val === null || val === undefined ? "text-fg-muted italic" : "text-fg"
+        } ${canEdit && !col.is_generated ? "cursor-text" : ""}`}
+      >
+        {rendered}
+      </div>
+    );
+  };
+
+  return (
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto bg-canvas">
+      <table className="border-collapse text-xs" style={{ width: Math.max(totalWidth, 640) }}>
+        <thead>
+          <tr className="sticky top-0 z-10 border-b border-line bg-surface">
+            <th className="w-9 border-r border-line-subtle px-2 py-2"></th>
+            <th className="w-9 border-r border-line-subtle px-2 py-2"></th>
+            {visibleCols.map((col) => (
+              <th
+                key={col.name}
+                style={{ width: widthOf(col) }}
+                className="relative border-r border-line-subtle px-2.5 py-2 text-left select-none"
+              >
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate font-mono text-[11px] font-semibold text-fg">{col.name}</span>
+                  <span className="truncate font-mono text-[10px] font-normal text-fg-muted">
+                    {col.is_primary_key ? "PK" : col.pg_type}
+                  </span>
+                </div>
+                <div
+                  onMouseDown={(e) => startResize(col, e.clientX)}
+                  className="absolute top-0 right-0 h-full w-1 cursor-col-resize hover:bg-brand"
+                />
+              </th>
+            ))}
+          </tr>
+        </thead>
+
+        <tbody>
+          {padTop > 0 && (
+            <tr>
+              <td colSpan={totalCols} style={{ height: padTop }} />
+            </tr>
+          )}
+          {vItems.map((vRow) => {
+            const item = displayRows[vRow.index];
+            if (item.kind === "group") {
+              const collapsed = collapsedGroups.has(item.groupKey);
+              return (
+                <tr
+                  key={`g-${item.groupKey}`}
+                  style={{ height: rowH }}
+                  className="border-b border-line-subtle bg-raised font-medium"
+                >
+                  <td colSpan={totalCols} className="px-3 py-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = new Set(collapsedGroups);
+                        if (next.has(item.groupKey)) next.delete(item.groupKey);
+                        else next.add(item.groupKey);
+                        setCollapsedGroups(next);
+                      }}
+                      className="inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      {collapsed ? (
+                        <ChevronRight className="h-3.5 w-3.5 text-fg-muted" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 text-fg-muted" />
+                      )}
+                      <span className="rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg">
+                        {item.label}
+                      </span>
+                      <span className="font-mono text-[11px] text-fg-muted">{item.count} rows</span>
+                      {Object.entries(item.aggs).map(([k, v]) => (
+                        <span key={k} className="font-mono text-[11px] text-fg-secondary">
+                          · {k} = {String(v ?? "—")}
+                        </span>
+                      ))}
+                    </button>
+                  </td>
+                </tr>
+              );
+            }
+
+            return (
+              <tr
+                key={item.rowKey}
+                style={{ height: rowH }}
+                className={`border-b border-line-subtle ${
+                  selectedKeys.has(item.rowKey) ? "bg-selected" : "hover:bg-hover"
+                }`}
+              >
+                <td className="w-9 border-r border-line-subtle px-2.5 py-1 align-middle">
+                  <input
+                    type="checkbox"
+                    checked={selectedKeys.has(item.rowKey)}
+                    onChange={() => onToggleSelect(item.rowKey)}
+                  />
+                </td>
+                <td className="w-9 border-r border-line-subtle px-1.5 py-1 align-middle">
+                  <button
+                    type="button"
+                    onClick={() => onOpenDrawer(item.row)}
+                    title="Open record drawer"
+                    className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5" />
+                  </button>
+                </td>
+                {visibleCols.map((col) => {
+                  const w = widthOf(col);
+                  return (
+                    <td
+                      key={col.name}
+                      style={{ width: w, maxWidth: w }}
+                      className="border-r border-line-subtle px-2.5 py-1 align-middle"
+                    >
+                      {renderCell(item.row, item.rowKey, col)}
+                    </td>
+                  );
+                })}
+              </tr>
+            );
+          })}
+          {padBottom > 0 && (
+            <tr>
+              <td colSpan={totalCols} style={{ height: padBottom }} />
+            </tr>
+          )}
+        </tbody>
+
+        <tfoot>
+          <tr className="sticky bottom-0 z-10 border-t border-line bg-surface">
+            <td className="border-r border-line-subtle px-2 py-1.5" colSpan={2}>
+              <span className="font-mono text-[10px] text-fg-muted">AGG</span>
+            </td>
+            {visibleCols.map((col) => {
+              const fn = aggregations[col.name] || "";
+              const aggVal = fn ? aggregateResults[`${col.name}:${fn}`] : undefined;
+              return (
+                <td key={col.name} className="border-r border-line-subtle px-2 py-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <select
+                      aria-label={`Aggregate ${col.name}`}
+                      value={fn}
+                      onChange={(e) => onChangeAggregation(col.name, e.target.value as AggregateFn | "")}
+                      className="h-5 rounded bg-transparent font-mono text-[10px] text-fg-muted outline-none hover:bg-hover"
+                    >
+                      <option value="">None</option>
+                      {AGG_FNS.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
+                    {fn && (
+                      <span className="truncate font-mono text-[11px] font-semibold text-fg">
+                        {aggVal === null || aggVal === undefined ? "—" : String(aggVal)}
+                      </span>
+                    )}
+                  </div>
+                </td>
+              );
+            })}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
