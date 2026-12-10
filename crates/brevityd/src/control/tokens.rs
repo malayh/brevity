@@ -299,6 +299,7 @@ async fn revoke_token_inner(
         state.token_cache.invalidate(&hash_arr).await;
     }
     state.active_pg_sessions.revoke_token(token_id);
+    state.fs_handles.revoke_token(token_id);
 
     let resolved_tenant_id: Uuid = row.get("tenant_id");
     let agent_id: String = row.get("agent_id");

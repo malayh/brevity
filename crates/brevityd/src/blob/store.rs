@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use chrono::Utc;
 use quick_xml::events::Event;
 use quick_xml::Reader;
@@ -11,6 +13,7 @@ use brevity_core::provisioner::{BoxFuture, ResourceProvisioner};
 
 use crate::blob::sigv4::{canonical_query_string, sign_request, uri_encode_path};
 use crate::config::Config;
+use crate::fs::jail::provision_app_dirs;
 
 const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
@@ -280,11 +283,15 @@ fn parse_list_v2_xml(xml: &str, base_prefix: &str) -> Result<ListResult, Brevity
 
 pub struct BackingResourceProvisioner {
     blob_store: BlobStore,
+    fs_root: PathBuf,
 }
 
 impl BackingResourceProvisioner {
-    pub fn new(blob_store: BlobStore) -> Self {
-        Self { blob_store }
+    pub fn new(blob_store: BlobStore, fs_root: PathBuf) -> Self {
+        Self {
+            blob_store,
+            fs_root,
+        }
     }
 }
 
@@ -305,10 +312,10 @@ impl ResourceProvisioner for BackingResourceProvisioner {
 
     fn provision_dirs<'a>(
         &'a self,
-        _tenant_uid: &'a TenantUid,
-        _app: &'a AppSlug,
-        _dirs: &'a [DirSpec],
+        tenant_uid: &'a TenantUid,
+        app: &'a AppSlug,
+        dirs: &'a [DirSpec],
     ) -> BoxFuture<'a, Result<(), BrevityError>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move { provision_app_dirs(&self.fs_root, tenant_uid, app, dirs) })
     }
 }

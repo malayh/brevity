@@ -1,0 +1,178 @@
+syntax = "proto3";
+
+package brevity.fs.v1;
+
+service FsService {
+  rpc Lookup(LookupRequest) returns (AttrResponse);
+  rpc GetAttr(PathRequest) returns (AttrResponse);
+  rpc SetAttr(SetAttrRequest) returns (AttrResponse);
+  rpc ReadDirPlus(ReadDirRequest) returns (ReadDirResponse);
+  rpc Mkdir(MkdirRequest) returns (AttrResponse);
+  rpc Rmdir(PathRequest) returns (Empty);
+  rpc Unlink(PathRequest) returns (Empty);
+  rpc Rename(RenameRequest) returns (Empty);
+  rpc Symlink(SymlinkRequest) returns (AttrResponse);
+  rpc Readlink(PathRequest) returns (ReadlinkResponse);
+  rpc StatFs(StatFsRequest) returns (StatFsResponse);
+  rpc Open(OpenRequest) returns (OpenResponse);
+  rpc Read(ReadRequest) returns (ReadResponse);
+  rpc Write(WriteRequest) returns (WriteResponse);
+  rpc Flush(HandleRequest) returns (Empty);
+  rpc Fsync(FsyncRequest) returns (Empty);
+  rpc Release(HandleRequest) returns (Empty);
+  rpc Flock(FlockRequest) returns (Empty);
+}
+
+enum FileKind {
+  FILE_KIND_UNSPECIFIED = 0;
+  FILE_KIND_FILE = 1;
+  FILE_KIND_DIR = 2;
+  FILE_KIND_SYMLINK = 3;
+}
+
+enum LockOp {
+  LOCK_OP_UNSPECIFIED = 0;
+  LOCK_OP_SHARED = 1;
+  LOCK_OP_EXCLUSIVE = 2;
+  LOCK_OP_UNLOCK = 3;
+}
+
+message Empty {}
+
+message FileAttr {
+  uint64 ino = 1;
+  FileKind kind = 2;
+  uint64 size = 3;
+  uint64 blocks = 4;
+  int64 atime_sec = 5;
+  uint32 atime_nsec = 6;
+  int64 mtime_sec = 7;
+  uint32 mtime_nsec = 8;
+  int64 ctime_sec = 9;
+  uint32 ctime_nsec = 10;
+  uint32 mode = 11;
+  uint32 nlink = 12;
+  uint32 uid = 13;
+  uint32 gid = 14;
+}
+
+message PathRequest {
+  string path = 1;
+}
+
+message LookupRequest {
+  string parent = 1;
+  string name = 2;
+}
+
+message AttrResponse {
+  FileAttr attr = 1;
+}
+
+message SetAttrRequest {
+  string path = 1;
+  optional uint64 size = 2;
+  optional uint32 mode = 3;
+  optional int64 atime_sec = 4;
+  optional uint32 atime_nsec = 5;
+  optional int64 mtime_sec = 6;
+  optional uint32 mtime_nsec = 7;
+}
+
+message ReadDirRequest {
+  string path = 1;
+}
+
+message DirEntry {
+  string name = 1;
+  FileAttr attr = 2;
+}
+
+message ReadDirResponse {
+  repeated DirEntry entries = 1;
+}
+
+message MkdirRequest {
+  string path = 1;
+  uint32 mode = 2;
+}
+
+message RenameRequest {
+  string old_path = 1;
+  string new_path = 2;
+}
+
+message SymlinkRequest {
+  string link_path = 1;
+  string target = 2;
+}
+
+message ReadlinkResponse {
+  string target = 1;
+}
+
+message StatFsRequest {
+  string path = 1;
+}
+
+message StatFsResponse {
+  uint64 blocks = 1;
+  uint64 bfree = 2;
+  uint64 bavail = 3;
+  uint64 files = 4;
+  uint64 ffree = 5;
+  uint32 bsize = 6;
+  uint32 namelen = 7;
+  uint32 frsize = 8;
+}
+
+message OpenRequest {
+  string path = 1;
+  bool read = 2;
+  bool write = 3;
+  bool create = 4;
+  bool exclusive = 5;
+  bool truncate = 6;
+  bool append = 7;
+  uint32 mode = 8;
+}
+
+message OpenResponse {
+  uint64 handle_id = 1;
+  FileAttr attr = 2;
+}
+
+message ReadRequest {
+  uint64 handle_id = 1;
+  uint64 offset = 2;
+  uint32 size = 3;
+}
+
+message ReadResponse {
+  bytes data = 1;
+}
+
+message WriteRequest {
+  uint64 handle_id = 1;
+  uint64 offset = 2;
+  bytes data = 3;
+}
+
+message WriteResponse {
+  uint32 written = 1;
+}
+
+message HandleRequest {
+  uint64 handle_id = 1;
+}
+
+message FsyncRequest {
+  uint64 handle_id = 1;
+  bool datasync = 2;
+}
+
+message FlockRequest {
+  uint64 handle_id = 1;
+  LockOp op = 2;
+  bool non_blocking = 3;
+}

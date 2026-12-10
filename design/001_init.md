@@ -512,7 +512,7 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - `BlobStore` streams directly over `reqwest` with SigV4 `UNSIGNED-PAYLOAD` rather than pulling `aws-sdk-s3` into `brevityd`'s runtime binary; `aws-sdk-s3` lives in `[dev-dependencies]` to test real SDK wire compatibility.
   - S3 gateway registers both `/{bucket}` and `/{bucket}/` routes (required by `aws-sdk-s3` path-style `HeadBucket`/`ListObjectsV2`) and decodes `aws-chunked` streaming uploads (`STREAMING-*` / `Content-Encoding: aws-chunked`).
 
-### Phase 4 — Filesystem Data Plane: gRPC `FsService`, HTTP Fallback & `brevity mount` FUSE Client · deps: P1 · —
+### Phase 4 — Filesystem Data Plane: gRPC `FsService`, HTTP Fallback & `brevity mount` FUSE Client · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-proto/proto/fs.proto` + `build.rs`: gRPC `FsService` definitions (`Lookup`, `GetAttr`, `SetAttr`, `ReadDirPlus`, `Mkdir`, `Rmdir`, `Unlink`, `Rename`, `Symlink`, `Readlink`, `StatFs`, `Open`, `Read`, `Write`, `Flush`, `Fsync`, `Release`, `Flock`).
@@ -525,12 +525,15 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - Integration test `crates/brevityd/tests/p4_fs_jail_and_grpc.rs` proves: symlink pointing to `../../../../etc/passwd` or `../../<other_tenant_uid>/crm/x` is stored as raw target string and NEVER traverses host FS (reading via gRPC/HTTP cannot escape tenant root); token scoped to `["crm"]` cannot see or open `billing`; `fs:read`-only token rejects writes with `EACCES`.
   - Linux FUSE E2E test `crates/brevity-cli/tests/p4_fuse_mount.rs` (run with `/dev/fuse` in CI/dev container) mounts both tenant root (`/mnt/t`) and single app (`/mnt/crm`), executes standard POSIX operations (`echo`, `mkdir`, `mv`, `ln -s`, `git init && git commit`), and verifies two concurrent mounts observe each other's writes after `close()` -> `open()` (close-to-open consistency).
 - **Checklist:**
-  - [ ] `crates/brevity-proto` `fs.proto` and `tonic` codegen
-  - [ ] `openat2` symlink-escape jail + `ResourceProvisioner::provision_dirs` wired into `apply`
-  - [ ] gRPC `FsService` (`:50051`) + handle table + advisory locks + virtual tenant root
-  - [ ] HTTP FS fallback + `brevity fs` CLI commands
-  - [ ] Linux `fuse3` `brevity mount` client with close-to-open consistency
-  - [ ] `p4_fs_jail_and_grpc` and `p4_fuse_mount` tests passing
+  - [x] `crates/brevity-proto` `fs.proto` and `tonic` codegen
+  - [x] `openat2` symlink-escape jail + `ResourceProvisioner::provision_dirs` wired into `apply`
+  - [x] gRPC `FsService` (`:50051`) + handle table + advisory locks + virtual tenant root
+  - [x] HTTP FS fallback + `brevity fs` CLI commands
+  - [x] Linux `fuse3` `brevity mount` client with close-to-open consistency
+  - [x] `p4_fs_jail_and_grpc` and `p4_fuse_mount` tests passing
+- **Implementation notes:**
+  - `brevity mount` disables Linux `FUSE_WRITEBACK_CACHE` (`write_back(false)`) and sets zero `attr_ttl` / `ReplyCreated.ttl` for regular files while retaining `--cache-ttl` on directories. Under Linux FUSE `writeback_cache`, the kernel skips remote `i_size` updates on `getattr`, which broke concurrent-mount close-to-open visibility and atomic rename-over-existing (`git config` `.git/config.lock` -> `.git/config`).
+  - `FsService` propagates exact POSIX errno codes via `x-brevity-errno` gRPC metadata so FUSE returns exact `EROFS`, `EXDEV`, `ELOOP`, `EACCES`, and `EWOULDBLOCK` semantics.
 
 ### Phase 5 — Continuous Backups & Per-App / Per-Tenant PITR Orchestrator · deps: P2 · —
 

@@ -35,6 +35,8 @@ use crate::control::crypto::sigv4_head_headers;
 use crate::db;
 use crate::db::catalog::CatalogCache;
 use crate::db::roles::RolePoolCache;
+use crate::fs::grpc::FsHandleManager;
+use crate::fs::http as fs_http;
 use crate::pgproxy::ActivePgSessions;
 
 #[derive(Clone)]
@@ -50,6 +52,7 @@ pub struct AppState {
     pub audit_batcher: AuditBatcher,
     pub active_pg_sessions: ActivePgSessions,
     pub blob_store: BlobStore,
+    pub fs_handles: FsHandleManager,
 }
 
 impl AppState {
@@ -84,12 +87,15 @@ impl AppState {
             .build();
 
         let blob_store = BlobStore::from_config(&config)?;
-        let provisioner: Arc<dyn ResourceProvisioner> =
-            Arc::new(BackingResourceProvisioner::new(blob_store.clone()));
+        let provisioner: Arc<dyn ResourceProvisioner> = Arc::new(BackingResourceProvisioner::new(
+            blob_store.clone(),
+            config.fs_root.clone(),
+        ));
         let role_pools = RolePoolCache::new();
         let catalog_cache = CatalogCache::new();
         let audit_batcher = AuditBatcher::spawn(control_pool.clone());
         let active_pg_sessions = ActivePgSessions::default();
+        let fs_handles = FsHandleManager::spawn();
 
         Ok(Self {
             config,
@@ -103,6 +109,7 @@ impl AppState {
             audit_batcher,
             active_pg_sessions,
             blob_store,
+            fs_handles,
         })
     }
 }
@@ -173,6 +180,14 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(blob::http::delete_blob)
                 .post(blob::http::presign_blob),
         )
+        .route("/v1/apps/{app}/fs/list", get(fs_http::list_dir))
+        .route(
+            "/v1/apps/{app}/fs/file/{*path}",
+            get(fs_http::read_file)
+                .put(fs_http::write_file)
+                .delete(fs_http::delete_path),
+        )
+        .route("/v1/apps/{app}/fs/mkdir/{*path}", post(fs_http::mkdir_path))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

@@ -69,6 +69,54 @@ enum Command {
         #[command(subcommand)]
         action: BlobAction,
     },
+    Fs {
+        #[command(subcommand)]
+        action: FsAction,
+    },
+    Mount {
+        mountpoint: PathBuf,
+        #[arg(long)]
+        app: Option<String>,
+        #[arg(long, default_value = "http://127.0.0.1:50051")]
+        grpc_url: String,
+        #[arg(long, default_value_t = 1)]
+        cache_ttl: u64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum FsAction {
+    Ls {
+        app: String,
+        path: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Cat {
+        app: String,
+        path: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Put {
+        app: String,
+        path: String,
+        file: PathBuf,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Rm {
+        app: String,
+        path: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Mkdir {
+        app: String,
+        path: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -549,6 +597,119 @@ async fn main() -> Result<()> {
                 }
             }
         },
+        Command::Fs { action } => match action {
+            FsAction::Ls { app, path, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let mut qs = Vec::new();
+                if let Some(t) = tenant {
+                    qs.push(format!("tenant={t}"));
+                }
+                if let Some(p) = path {
+                    qs.push(format!("path={p}"));
+                }
+                let endpoint = if qs.is_empty() {
+                    format!("/v1/apps/{app}/fs/list")
+                } else {
+                    format!("/v1/apps/{app}/fs/list?{}", qs.join("&"))
+                };
+                let resp = client.request(Method::GET, &endpoint, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            FsAction::Cat { app, path, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let clean = path.trim_start_matches('/');
+                let endpoint = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/fs/file/{clean}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/fs/file/{clean}"),
+                };
+                let resp = client
+                    .request_raw(Method::GET, &endpoint, None, None)
+                    .await?;
+                let bytes = resp.bytes().await?;
+                std::io::stdout().write_all(&bytes)?;
+            }
+            FsAction::Put {
+                app,
+                path,
+                file,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let clean = path.trim_start_matches('/');
+                let data = fs::read(&file)?;
+                let endpoint = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/fs/file/{clean}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/fs/file/{clean}"),
+                };
+                let resp = client
+                    .request_raw(Method::PUT, &endpoint, Some(data), None)
+                    .await?;
+                let val: serde_json::Value = resp.json().await?;
+                println!("{}", serde_json::to_string_pretty(&val)?);
+            }
+            FsAction::Rm { app, path, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let clean = path.trim_start_matches('/');
+                let endpoint = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/fs/file/{clean}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/fs/file/{clean}"),
+                };
+                let _ = client
+                    .request_raw(Method::DELETE, &endpoint, None, None)
+                    .await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "deleted": clean }))?
+                );
+            }
+            FsAction::Mkdir { app, path, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let clean = path.trim_start_matches('/');
+                let endpoint = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/fs/mkdir/{clean}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/fs/mkdir/{clean}"),
+                };
+                let resp = client.request(Method::POST, &endpoint, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+        },
+        Command::Mount {
+            mountpoint,
+            app,
+            grpc_url,
+            cache_ttl,
+        } => {
+            #[cfg(target_os = "linux")]
+            {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                fs::create_dir_all(&mountpoint)?;
+                let mut handle = brevity_cli::mount::start_mount(
+                    &mountpoint,
+                    &grpc_url,
+                    tok,
+                    app,
+                    std::time::Duration::from_secs(cache_ttl),
+                )
+                .await?;
+                tokio::select! {
+                    res = &mut handle => {
+                        res?;
+                    }
+                    _ = tokio::signal::ctrl_c() => {
+                        handle.unmount().await?;
+                    }
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                let _ = (mountpoint, app, grpc_url, cache_ttl);
+                return Err(anyhow!(
+                    "FUSE mount is only supported on Linux; use `brevity fs`"
+                ));
+            }
+        }
     }
 
     Ok(())

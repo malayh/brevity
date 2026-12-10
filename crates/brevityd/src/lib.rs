@@ -3,8 +3,10 @@ pub mod blob;
 pub mod config;
 pub mod control;
 pub mod db;
+pub mod fs;
 pub mod pgproxy;
 
 pub use blob::s3_gateway::build_s3_router;
 pub use config::Config;
 pub use control::{build_router, AppState};
+pub use fs::grpc::FsGrpcService;

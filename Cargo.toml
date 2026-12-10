@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/brevity-core",
+    "crates/brevity-proto",
     "crates/brevityd",
     "crates/brevity-cli",
 ]
@@ -18,16 +19,20 @@ argon2 = "0.5"
 axum = "0.8"
 base64 = "0.22"
 blake3 = "1"
+bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "5"
 dotenvy = "0.15"
+fuse3 = { version = "0.8", features = ["tokio-runtime", "unprivileged"] }
 futures-util = "0.3"
 hex = "0.4"
 hmac = "0.12"
+libc = "0.2"
 moka = { version = "0.12", features = ["future"] }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 percent-encoding = "2"
+prost = "0.13"
 quick-xml = "0.37"
 rand = "0.8"
 rcgen = "0.13"
@@ -42,7 +47,10 @@ subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = "0.26"
+tokio-stream = { version = "0.1", features = ["net"] }
 toml = "0.8"
+tonic = "0.12"
+tonic-build = "0.12"
 tower-http = { version = "0.6", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

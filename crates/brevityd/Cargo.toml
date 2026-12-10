@@ -11,11 +11,14 @@ axum.workspace = true
 base64.workspace = true
 blake3.workspace = true
 brevity-core = { path = "../brevity-core" }
+brevity-proto = { path = "../brevity-proto" }
+bytes.workspace = true
 chrono.workspace = true
 dotenvy.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
+libc.workspace = true
 moka.workspace = true
 pbkdf2.workspace = true
 percent-encoding.workspace = true
@@ -24,7 +27,7 @@ rand.workspace = true
 rcgen.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
-rustls-pemfile.workspace = true
+rustls-pemfile = { workspace = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -32,6 +35,7 @@ sqlx.workspace = true
 subtle.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
+tonic.workspace = true
 tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
@@ -40,3 +44,4 @@ uuid.workspace = true
 [dev-dependencies]
 aws-credential-types = "1"
 aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }
+tokio-stream.workspace = true
