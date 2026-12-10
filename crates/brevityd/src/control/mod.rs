@@ -6,6 +6,7 @@ pub mod tokens;
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
@@ -22,7 +23,9 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 use brevity_core::error::BrevityError;
+use brevity_core::provisioner::{NoopResourceProvisioner, ResourceProvisioner};
 
+use crate::apply;
 use crate::config::Config;
 use crate::control::auth::CachedToken;
 use crate::control::crypto::sigv4_head_headers;
@@ -34,6 +37,7 @@ pub struct AppState {
     pub admin_pool: PgPool,
     pub http_client: reqwest::Client,
     pub token_cache: Cache<[u8; 32], CachedToken>,
+    pub provisioner: Arc<dyn ResourceProvisioner>,
 }
 
 impl AppState {
@@ -67,12 +71,15 @@ impl AppState {
             .time_to_live(Duration::from_secs(5))
             .build();
 
+        let provisioner: Arc<dyn ResourceProvisioner> = Arc::new(NoopResourceProvisioner);
+
         Ok(Self {
             config,
             control_pool,
             admin_pool,
             http_client,
             token_cache,
+            provisioner,
         })
     }
 }
@@ -120,6 +127,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/tokens/{id}", delete(tokens::revoke_token_by_id))
         .route("/v1/tenants/{tenant}/audit", get(audit::list_audit))
+        .route("/v1/apps/apply", post(apply::apply_manifest))
+        .route("/v1/apps", get(apply::list_apps))
+        .route("/v1/apps/{app}", get(apply::get_app))
+        .route("/v1/apps/{app}/migrations", get(apply::list_app_migrations))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

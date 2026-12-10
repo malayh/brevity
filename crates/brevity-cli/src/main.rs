@@ -9,6 +9,7 @@ use reqwest::Method;
 use serde_json::json;
 
 use brevity_core::auth::{AppScope, Capability};
+use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
 
@@ -46,6 +47,16 @@ enum Command {
     Audit {
         #[command(subcommand)]
         action: AuditAction,
+    },
+    Apply {
+        file: PathBuf,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Status {
+        app: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
     },
 }
 
@@ -234,6 +245,32 @@ async fn main() -> Result<()> {
                         .await?
                 }
             };
+            println!("{}", serde_json::to_string_pretty(&resp)?);
+        }
+        Command::Apply { file, tenant } => {
+            let resolved = Manifest::from_file(&file)?;
+            let client = ApiClient::new(url, token)?;
+            let path = match tenant {
+                Some(t) => format!("/v1/apps/apply?tenant={t}"),
+                None => "/v1/apps/apply".to_owned(),
+            };
+            let body = serde_json::to_value(&resolved)?;
+            let resp = client
+                .request(Method::POST, &path, Some(body), true)
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&resp)?);
+        }
+        Command::Status { app, tenant } => {
+            let client = ApiClient::new(url, token)?;
+            let base_path = match app {
+                Some(a) => format!("/v1/apps/{a}"),
+                None => "/v1/apps".to_owned(),
+            };
+            let path = match tenant {
+                Some(t) => format!("{base_path}?tenant={t}"),
+                None => base_path,
+            };
+            let resp = client.request(Method::GET, &path, None, true).await?;
             println!("{}", serde_json::to_string_pretty(&resp)?);
         }
     }

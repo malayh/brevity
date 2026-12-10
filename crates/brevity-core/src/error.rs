@@ -13,6 +13,8 @@ pub enum BrevityError {
     NotFound(String),
     #[error("conflict: {0}")]
     Conflict(String),
+    #[error("migration drift: {0}")]
+    MigrationDrift(String),
     #[error("unprocessable entity: {0}")]
     Unprocessable(String),
     #[error("internal error: {0}")]
@@ -32,7 +34,7 @@ impl BrevityError {
             Self::Unauthorized(_) => 401,
             Self::Forbidden(_) => 403,
             Self::NotFound(_) => 404,
-            Self::Conflict(_) => 409,
+            Self::Conflict(_) | Self::MigrationDrift(_) => 409,
             Self::Unprocessable(_) => 422,
             Self::Internal(_) => 500,
         }
@@ -45,6 +47,7 @@ impl BrevityError {
             Self::Forbidden(_) => "forbidden",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::MigrationDrift(_) => "migration_drift",
             Self::Unprocessable(_) => "unprocessable_entity",
             Self::Internal(_) => "internal_error",
         }

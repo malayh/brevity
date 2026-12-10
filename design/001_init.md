@@ -447,7 +447,7 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - `minio-init` in `deploy/docker-compose.yml` runs `mc` from `minio/minio:latest` because `minio/mc:latest` returns Docker Hub pull access denied.
   - `/healthz` verifies the MinIO bucket with a minimal SigV4 `HEAD` request in `brevityd::control::crypto`; `aws-sdk-s3` stays out of the workspace until Phase 3.
 
-### Phase 1 — `.brevity` Manifest Engine & App Migration Runner · deps: P0 · —
+### Phase 1 — `.brevity` Manifest Engine & App Migration Runner · deps: P0 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-core/src/manifest.rs`: strict TOML parser (`#[serde(deny_unknown_fields)]`), `sql_file` relative path resolver, SHA-256 checksum computation, validation of `app`, `buckets`, `dirs`, `migrations`.
@@ -458,12 +458,15 @@ Work is executed one requested phase at a time; do not combine or execute phases
 - **Verify:**
   - Integration test `crates/brevityd/tests/p1_apply_migrations.rs` proves: applying a sample `crm.brevity` (with a `vector(1536)` column, two migrations, two buckets, two dirs) succeeds; re-applying the identical file is a no-op (`applied = 0, skipped = 2`); editing migration `0001` fails with `409 MigrationDriftError` leaving DB untouched; appending migration `0003` creating a new table automatically grants `SELECT`/`INSERT` on that new table to `u_<tid>_crm_rw` (proving `ALTER DEFAULT PRIVILEGES` works); concurrent apply calls serialize cleanly via advisory lock; token without `db:migrate` is rejected with `403`.
 - **Checklist:**
-  - [ ] `.brevity` TOML parser + `sql_file` loader + unit tests
-  - [ ] `ResourceProvisioner` trait & stub registration
-  - [ ] App schema + role + `ALTER DEFAULT PRIVILEGES` bootstrapper
-  - [ ] Advisory-locked migration runner with checksum drift & non-transactional support
-  - [ ] `POST /v1/apps/apply`, `GET /v1/apps*`, and CLI `brevity apply` / `brevity status`
-  - [ ] `p1_apply_migrations` integration tests passing
+  - [x] `.brevity` TOML parser + `sql_file` loader + unit tests
+  - [x] `ResourceProvisioner` trait & stub registration
+  - [x] App schema + role + `ALTER DEFAULT PRIVILEGES` bootstrapper
+  - [x] Advisory-locked migration runner with checksum drift & non-transactional support
+  - [x] `POST /v1/apps/apply`, `GET /v1/apps*`, and CLI `brevity apply` / `brevity status`
+  - [x] `p1_apply_migrations` integration tests passing
+- **Implementation notes:**
+  - `POST /v1/apps/apply` accepts `ResolvedManifest` JSON with `sql_file` inlined client-side by `brevity apply`. Runtime tokens derive tenant from the token; user and root sessions pass `?tenant=<slug>`.
+  - `ResourceProvisioner` uses boxed `Send` futures (`BoxFuture`) on `Arc<dyn ResourceProvisioner>` in `AppState` to avoid extra async-trait proc-macro dependencies.
 
 ### Phase 2 — DB Data Plane: Auto-CRUD REST, Raw SQL API & Direct Postgres Wire Proxy · deps: P1 · —
 
