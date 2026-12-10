@@ -116,13 +116,18 @@ services:
     depends_on:
       brevityd:
         condition: service_healthy
+      ui:
+        condition: service_healthy
     environment:
       BREVITY_URL: http://brevityd:8080
+      BREVITY_UI_URL: http://ui:6623
       BREVITY_GRPC_URL: http://brevityd:50051
       BREVITY_S3_URL: http://brevityd:9001
       BREVITY_PG_HOST: brevityd
       BREVITY_PG_PORT: "5433"
       BREVITY_ROOT_KEY: ${BREVITY_ROOT_KEY:-dev-root-key-change-me}
+      DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-demo@acme.dev}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-demo12345}
     devices:
       - /dev/fuse:/dev/fuse
     cap_add:

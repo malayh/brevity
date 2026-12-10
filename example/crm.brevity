@@ -45,3 +45,14 @@ CREATE TABLE deals (
 );
 """
 down = "DROP TABLE IF EXISTS deals;"
+
+[[migrations]]
+id = "0003_add_deal_metadata"
+up = """
+ALTER TABLE deals
+    ADD COLUMN close_date DATE NOT NULL DEFAULT CURRENT_DATE,
+    ADD COLUMN proposal_doc TEXT NOT NULL DEFAULT '',
+    ADD COLUMN meta JSONB NOT NULL DEFAULT '{}'::jsonb,
+    ADD CONSTRAINT deals_stage_check CHECK (stage IN ('lead', 'qualified', 'proposal', 'negotiation', 'won', 'lost'));
+"""
+down = "ALTER TABLE deals DROP CONSTRAINT IF EXISTS deals_stage_check, DROP COLUMN IF EXISTS meta, DROP COLUMN IF EXISTS proposal_doc, DROP COLUMN IF EXISTS close_date;"
