@@ -1,0 +1,126 @@
+name: Release UI
+
+on:
+  push:
+    tags:
+      - "ui-v*"
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  docker-build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux/amd64
+            arch: amd64
+          - os: ubuntu-24.04-arm
+            platform: linux/arm64
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image metadata
+        id: meta
+        shell: bash
+        run: |
+          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          VERSION="${GITHUB_REF_NAME#ui-v}"
+          echo "owner=${OWNER}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push brevity-ui digest
+        id: build_ui
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          file: web/Dockerfile
+          platforms: ${{ matrix.platform }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+          outputs: type=image,name=ghcr.io/${{ steps.meta.outputs.owner }}/brevity-ui,push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=brevity-ui-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=brevity-ui-${{ matrix.arch }}
+
+      - name: Export digest
+        shell: bash
+        run: |
+          mkdir -p digests/brevity-ui
+          printf '%s\n' "${{ steps.build_ui.outputs.digest }}" > "digests/brevity-ui/${{ matrix.arch }}.digest"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digests-ui-${{ matrix.arch }}
+          path: digests/
+
+  docker-merge:
+    needs: docker-build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: digests
+          pattern: digests-ui-*
+          merge-multiple: true
+
+      - name: Create multi-arch manifest
+        shell: bash
+        run: |
+          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          VERSION="${GITHUB_REF_NAME#ui-v}"
+          REPO="ghcr.io/${OWNER}/brevity-ui"
+          ARGS=()
+          for f in digests/brevity-ui/*.digest; do
+            d="$(tr -d '[:space:]' < "$f")"
+            ARGS+=("${REPO}@${d}")
+          done
+          docker buildx imagetools create \
+            -t "${REPO}:${VERSION}" \
+            -t "${REPO}:latest" \
+            "${ARGS[@]}"
+
+  publish-release:
+    needs: docker-merge
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          OWNER="$(echo "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          VERSION="${GITHUB_REF_NAME#ui-v}"
+          cat > notes.md <<EOF
+          ## Tenant UI v${VERSION}
+
+          ### Container image (linux/amd64, linux/arm64)
+          \`\`\`bash
+          docker pull ghcr.io/${OWNER}/brevity-ui:${VERSION}
+          \`\`\`
+          EOF
+          gh release create "${GITHUB_REF_NAME}" \
+            --title "UI v${VERSION}" \
+            --notes-file notes.md \
+            --generate-notes
