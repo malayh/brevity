@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Download,
+  Eye,
   FileArchive,
   FileCode,
   FileText,
@@ -19,16 +20,46 @@ import {
   Search,
   Trash2,
   Upload,
-  X,
 } from "lucide-react";
-import { getAppApi } from "../../lib/api";
+import { MarkdownPreview, isMarkdownPath } from "@/components/MarkdownPreview";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { getAppApi } from "@/lib/api";
 import {
   classifyFile,
   formatBytes,
   MAX_TEXT_PREVIEW_BYTES,
   monacoLanguage,
-} from "../../lib/files";
-import { useToast } from "../../lib/toast";
+} from "@/lib/files";
+import { useToast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import {
   deleteBlobApi,
   listBlobsApi,
@@ -40,7 +71,7 @@ import {
 } from "./api";
 
 const LazyMonaco = lazy(() =>
-  import("../../components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
+  import("@/components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
 );
 
 export function BlobsPage() {
@@ -150,7 +181,10 @@ export function BlobsPage() {
         await putBlobApi(tenant, app, activeBucket, key, file);
         ok += 1;
       } catch (err) {
-        toast.push(err instanceof Error ? `Upload failed (${file.name}): ${err.message}` : "Upload failed", "error");
+        toast.push(
+          err instanceof Error ? `Upload failed (${file.name}): ${err.message}` : "Upload failed",
+          "error",
+        );
       }
     }
     if (ok > 0) {
@@ -174,70 +208,65 @@ export function BlobsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
             <Archive className="h-4 w-4 text-brand-fg" />
             Blob Storage
           </span>
           {activeBucket && (
             <nav className="flex flex-wrap items-center gap-1 text-xs text-fg-secondary" aria-label="Prefix">
-              <button
-                type="button"
-                onClick={() => navigateBucketPrefix(activeBucket, "")}
-                className="rounded px-1.5 py-0.5 hover:bg-hover hover:text-fg cursor-pointer"
-              >
+              <Button variant="ghost" size="xs" onClick={() => navigateBucketPrefix(activeBucket, "")}>
                 {activeBucket}
-              </button>
+              </Button>
               {crumbs.map((seg, idx) => {
                 const target = `${crumbs.slice(0, idx + 1).join("/")}/`;
                 return (
                   <span key={target} className="inline-flex items-center gap-1">
                     <ChevronRight className="h-3 w-3 text-fg-muted" />
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="xs"
                       onClick={() => navigateBucketPrefix(activeBucket, target)}
-                      className={`rounded px-1.5 py-0.5 hover:bg-hover hover:text-fg cursor-pointer ${
-                        idx === crumbs.length - 1 ? "font-semibold text-fg" : ""
-                      }`}
+                      className={idx === crumbs.length - 1 ? "font-semibold text-fg" : ""}
                     >
                       {seg}
-                    </button>
+                    </Button>
                   </span>
                 );
               })}
             </nav>
           )}
-          <span className="inline-flex h-5 items-center gap-1 rounded bg-[var(--brv-info)]/15 px-2 text-[11px] font-medium text-[var(--brv-info)] ring-1 ring-inset ring-[var(--brv-info)]/35">
-            <Lock className="h-3 w-3" />
+          <Badge variant="info">
+            <Lock />
             Read-only preview
-          </span>
+          </Badge>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           {activeBucket && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 const uri = `s3://${s3VirtualBucket(app, activeBucket)}/${cleanPrefix}`;
                 void navigator.clipboard?.writeText(uri);
                 toast.push(`Copied ${uri}`);
               }}
-              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2.5 text-xs font-medium hover:border-line-strong cursor-pointer"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy />
               Copy S3 URI
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="sm"
             disabled={!activeBucket}
             onClick={() => uploadInputRef.current?.click()}
-            className="inline-flex h-7 items-center gap-1.5 rounded-md bg-brand px-2.5 text-xs font-medium text-fg-on-brand hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
           >
-            <Upload className="h-3.5 w-3.5" />
+            <Upload />
             Upload object
-          </button>
+          </Button>
           <input
             ref={uploadInputRef}
             type="file"
@@ -251,45 +280,38 @@ export function BlobsPage() {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-60 items-center gap-1.5 rounded-md border border-line bg-raised px-2 focus-within:border-brand-border">
-            <Search className="h-3.5 w-3.5 text-fg-muted" />
-            <input
+          <div className="relative w-60">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+            <Input
+              uiSize="sm"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter keys in view..."
-              className="w-full bg-transparent text-xs outline-none placeholder:text-fg-muted"
+              className="pl-8"
             />
           </div>
           <span className="text-xs text-fg-muted">
             {allPrefixes.length} prefixes · {allObjects.length} objects
           </span>
           {checkedKeys.size > 0 && (
-            <button
-              type="button"
-              onClick={() => void handleDeleteKeys([...checkedKeys])}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--brv-error)] px-2.5 text-xs font-medium text-white cursor-pointer"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
+            <Button variant="destructive" size="sm" onClick={() => void handleDeleteKeys([...checkedKeys])}>
+              <Trash2 />
               Delete ({checkedKeys.size})
-            </button>
+            </Button>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => void refreshList()}
-          className="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs text-fg-secondary hover:bg-hover hover:text-fg cursor-pointer"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
+        <Button variant="ghost" size="sm" onClick={() => void refreshList()}>
+          <RefreshCw />
           Refresh
-        </button>
+        </Button>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface p-2 lg:max-h-none lg:w-52 lg:border-r lg:border-b-0">
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
+        <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[196px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[224px]">
+          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
             App buckets
           </div>
           {buckets.length === 0 ? (
@@ -302,27 +324,24 @@ export function BlobsPage() {
                   key={b.name}
                   type="button"
                   onClick={() => navigateBucketPrefix(b.name, "")}
-                  className={`flex h-8 w-full items-center justify-between gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
+                  className={cn(
+                    "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                     isAct
                       ? "bg-selected font-medium text-fg"
-                      : "text-fg-secondary hover:bg-hover hover:text-fg"
-                  }`}
+                      : "text-fg-secondary hover:bg-hover hover:text-fg",
+                  )}
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
-                    <Archive className={`h-3.5 w-3.5 shrink-0 ${isAct ? "text-brand-fg" : "text-fg-muted"}`} />
+                    <Archive className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")} />
                     <span className="truncate">{b.name}</span>
                   </span>
-                  {b.public_read && (
-                    <span className="rounded bg-[var(--brv-warn)]/15 px-1.5 py-0.5 text-[10px] text-[var(--brv-warn)]">
-                      pub
-                    </span>
-                  )}
+                  {b.public_read && <Badge variant="warn">pub</Badge>}
                 </button>
               );
             })
           )}
           {activeBucket && (
-            <div className="mt-3 rounded-md border border-line-subtle bg-raised p-2.5 text-[11px]">
+            <div className="mt-3 rounded-[6px] border border-line-subtle bg-raised p-2.5 text-[11px]">
               <div className="font-semibold text-fg">S3 virtual bucket</div>
               <div className="mt-0.5 break-all font-mono text-fg-secondary">
                 {s3VirtualBucket(app, activeBucket)}
@@ -342,15 +361,18 @@ export function BlobsPage() {
             setDragOver(false);
             if (e.dataTransfer.files.length > 0) void handleUpload(e.dataTransfer.files);
           }}
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-canvas ${
-            dragOver ? "ring-2 ring-inset ring-brand" : ""
-          }`}
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-canvas",
+            dragOver && "ring-2 ring-inset ring-brand",
+          )}
         >
           {listQuery.isLoading ? (
             <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading objects...</div>
           ) : allPrefixes.length === 0 && allObjects.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-              <Archive className="h-8 w-8 text-fg-muted" />
+            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
+              <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
+                <Archive className="h-5 w-5" />
+              </div>
               <div className="text-sm font-semibold">No objects under this prefix</div>
               <p className="max-w-xs text-xs text-fg-secondary">
                 Drop files here or click Upload object to store blobs in {activeBucket}.
@@ -358,108 +380,107 @@ export function BlobsPage() {
             </div>
           ) : (
             <>
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="sticky top-0 z-10 border-b border-line bg-surface text-left text-[11px] uppercase tracking-wide text-fg-muted">
-                    <th className="w-8 px-3 py-2"></th>
-                    <th className="px-3 py-2">Key</th>
-                    <th className="px-3 py-2">Size</th>
-                    <th className="px-3 py-2">Last modified</th>
-                    <th className="w-24 px-3 py-2"></th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="w-9" />
+                    <TableHead>Key</TableHead>
+                    <TableHead>Size</TableHead>
+                    <TableHead>Last modified</TableHead>
+                    <TableHead className="w-24" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {allPrefixes.map((p) => (
-                    <tr
+                    <TableRow
                       key={p}
                       onClick={() => navigateBucketPrefix(activeBucket, p)}
-                      className="cursor-pointer border-b border-line-subtle hover:bg-hover"
+                      className="cursor-pointer"
                     >
-                      <td className="px-3 py-2"></td>
-                      <td className="px-3 py-2">
+                      <TableCell />
+                      <TableCell>
                         <div className="flex items-center gap-2 font-mono font-medium">
                           <Folder className="h-4 w-4 shrink-0 text-brand-fg" />
                           <span>{p.slice(cleanPrefix.length)}</span>
                         </div>
-                      </td>
-                      <td className="px-3 py-2 text-fg-muted">—</td>
-                      <td className="px-3 py-2 text-fg-muted">prefix</td>
-                      <td className="px-3 py-2"></td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="text-fg-muted">—</TableCell>
+                      <TableCell className="text-fg-muted">prefix</TableCell>
+                      <TableCell />
+                    </TableRow>
                   ))}
                   {allObjects.map((obj) => {
                     const isSel = selectedObj?.key === obj.key;
                     const display = obj.key.startsWith(cleanPrefix) ? obj.key.slice(cleanPrefix.length) : obj.key;
                     return (
-                      <tr
+                      <TableRow
                         key={obj.key}
+                        data-state={isSel ? "selected" : undefined}
                         onClick={() => setSelectedObj(obj)}
-                        className={`cursor-pointer border-b border-line-subtle ${
-                          isSel ? "bg-selected" : "hover:bg-hover"
-                        }`}
+                        className="cursor-pointer"
                       >
-                        <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
+                        <TableCell onClick={(e) => e.stopPropagation()}>
+                          <Checkbox
                             checked={checkedKeys.has(obj.key)}
-                            onChange={(e) => {
+                            onCheckedChange={(checked) => {
                               const next = new Set(checkedKeys);
-                              if (e.target.checked) next.add(obj.key);
+                              if (checked === true) next.add(obj.key);
                               else next.delete(obj.key);
                               setCheckedKeys(next);
                             }}
                           />
-                        </td>
-                        <td className="px-3 py-2">
+                        </TableCell>
+                        <TableCell>
                           <div className="flex items-center gap-2 font-mono">
                             <BlobIcon name={obj.key} />
                             <span className="truncate">{display}</span>
                           </div>
-                        </td>
-                        <td className="px-3 py-2 font-mono text-fg-secondary">{formatBytes(obj.size)}</td>
-                        <td className="px-3 py-2 text-fg-secondary">{obj.last_modified}</td>
-                        <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
+                        </TableCell>
+                        <TableCell className="font-mono text-fg-secondary">{formatBytes(obj.size)}</TableCell>
+                        <TableCell className="text-fg-secondary">{obj.last_modified}</TableCell>
+                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-0.5">
-                            <button
-                              type="button"
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
                               title="Generate presigned URL"
                               onClick={() => setPresignKey(obj.key)}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                             >
-                              <Link2 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
+                              <Link2 />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon-xs"
                               title="Delete object"
+                              className="hover:text-error"
                               onClick={() => void handleDeleteKeys([obj.key])}
-                              className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-[var(--brv-error)] cursor-pointer"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              <Trash2 />
+                            </Button>
                           </div>
-                        </td>
-                      </tr>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
               {nextCursor && (
                 <div className="flex justify-center p-3">
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="default"
                     disabled={loadingMore}
                     onClick={() => void handleLoadMore()}
-                    className="h-8 rounded-md border border-line bg-raised px-4 text-xs font-medium hover:border-line-strong disabled:opacity-50 cursor-pointer"
                   >
                     {loadingMore ? "Loading..." : "Load more objects"}
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
           )}
         </section>
 
-        <aside className="flex h-1/2 min-h-0 flex-col border-t border-line bg-surface lg:h-auto lg:w-[46%] lg:min-w-[360px] lg:border-t-0 lg:border-l">
+        <aside className="flex h-1/2 min-h-0 flex-col border-t border-line bg-surface min-[960px]:h-auto min-[960px]:w-[46%] min-[960px]:min-w-[300px] min-[960px]:border-t-0 min-[960px]:border-l xl:w-[44%] xl:min-w-[340px]">
           <BlobPreviewPane
             tenant={tenant}
             app={app}
@@ -510,15 +531,18 @@ function BlobPreviewPane({
   const [signed, setSigned] = useState<{ signedUrl: string; downloadUrl: string } | null>(null);
   const [textContent, setTextContent] = useState("");
   const [loading, setLoading] = useState(false);
+  const [mdPreview, setMdPreview] = useState(false);
   const [zoom, setZoom] = useState(100);
 
   const kind = obj ? classifyFile(obj.key) : "binary";
   const tooLarge = kind === "text" && (obj?.size ?? 0) > MAX_TEXT_PREVIEW_BYTES;
   const effectiveKind = tooLarge ? "binary" : kind;
+  const isMd = obj ? isMarkdownPath(obj.key) : false;
 
   useEffect(() => {
     setSigned(null);
     setTextContent("");
+    setMdPreview(Boolean(obj && isMarkdownPath(obj.key)));
     setZoom(100);
     if (!obj || !bucket) return;
 
@@ -546,8 +570,10 @@ function BlobPreviewPane({
 
   if (!obj) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-fg-muted">
-        <Archive className="h-7 w-7" />
+      <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-6 text-center text-xs text-fg-muted">
+        <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
+          <Archive className="h-5 w-5" />
+        </div>
         <div className="font-semibold text-fg">No blob selected</div>
         <p className="max-w-xs">Select an object to preview media or text read-only, download, or generate a presigned link.</p>
       </div>
@@ -561,23 +587,27 @@ function BlobPreviewPane({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2">
         <span className="min-w-0 truncate font-mono text-xs font-semibold">{obj.key}</span>
         <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => onPresign(obj.key)}
-            className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2 text-xs hover:border-line-strong cursor-pointer"
-          >
-            <Link2 className="h-3.5 w-3.5" />
-            Presign
-          </button>
-          {signed && (
-            <a
-              href={signed.downloadUrl}
-              download={obj.key.split("/").pop() || "download"}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-xs font-medium text-fg-on-brand hover:bg-brand-hover"
+          {effectiveKind === "text" && isMd && (
+            <Button
+              variant={mdPreview ? "selected" : "secondary"}
+              size="sm"
+              onClick={() => setMdPreview((v) => !v)}
             >
-              <Download className="h-3.5 w-3.5" />
-              Download
-            </a>
+              <Eye />
+              {mdPreview ? "Source" : "Preview"}
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => onPresign(obj.key)}>
+            <Link2 />
+            Presign
+          </Button>
+          {signed && (
+            <Button variant="default" size="sm" asChild>
+              <a href={signed.downloadUrl} download={obj.key.split("/").pop() || "download"}>
+                <Download />
+                Download
+              </a>
+            </Button>
           )}
         </div>
       </div>
@@ -586,15 +616,21 @@ function BlobPreviewPane({
         <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading blob preview...</div>
       ) : effectiveKind === "text" ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-2 border-b border-[var(--brv-info)]/35 bg-[var(--brv-info)]/12 px-3 py-1.5 text-xs font-medium text-[var(--brv-info)]">
+          <div className="flex items-center gap-2 border-b border-[var(--brv-info-border)] bg-[var(--brv-info-subtle)] px-3 py-1.5 text-xs font-medium text-info">
             <Lock className="h-3.5 w-3.5 shrink-0" />
             <span>Blobs are immutable — preview is read-only. Upload a new object to replace.</span>
           </div>
-          <div className="min-h-0 flex-1">
-            <Suspense fallback={<div className="p-4 text-xs text-fg-muted">Loading read-only viewer...</div>}>
-              <LazyMonaco value={textContent} language={monacoLanguage(obj.key)} readOnly />
-            </Suspense>
-          </div>
+          {mdPreview && isMd ? (
+            <div className="min-h-0 flex-1 overflow-auto bg-canvas p-6">
+              <MarkdownPreview content={textContent} />
+            </div>
+          ) : (
+            <div className="min-h-0 flex-1">
+              <Suspense fallback={<div className="p-4 text-xs text-fg-muted">Loading read-only viewer...</div>}>
+                <LazyMonaco value={textContent} language={monacoLanguage(obj.key)} readOnly />
+              </Suspense>
+            </div>
+          )}
           <div className="flex items-center justify-between border-t border-line-subtle bg-surface px-3 py-1 font-mono text-[11px] text-fg-muted">
             <span>READ-ONLY · {monacoLanguage(obj.key).toUpperCase()}</span>
             <span>ETag {obj.etag} · {formatBytes(obj.size)}</span>
@@ -603,27 +639,19 @@ function BlobPreviewPane({
       ) : effectiveKind === "image" && signed ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-auto p-5">
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.max(50, z - 25))}
-              className="rounded border border-line bg-raised px-2 py-0.5 text-xs cursor-pointer"
-            >
+            <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.max(50, z - 25))}>
               −
-            </button>
+            </Button>
             <span className="font-mono text-xs text-fg-muted">{zoom}%</span>
-            <button
-              type="button"
-              onClick={() => setZoom((z) => Math.min(200, z + 25))}
-              className="rounded border border-line bg-raised px-2 py-0.5 text-xs cursor-pointer"
-            >
+            <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.min(200, z + 25))}>
               +
-            </button>
+            </Button>
           </div>
           <img
             src={signed.signedUrl}
             alt={obj.key}
             style={{ transform: `scale(${zoom / 100})` }}
-            className="max-h-[65%] max-w-full rounded-md border border-line object-contain transition-transform"
+            className="max-h-[65%] max-w-full rounded-[6px] border border-line object-contain transition-transform"
           />
           <BlobMeta s3Uri={s3Uri} obj={obj} />
         </div>
@@ -633,7 +661,7 @@ function BlobPreviewPane({
             key={signed.signedUrl}
             controls
             src={signed.signedUrl}
-            className="max-h-[65%] w-full max-w-xl rounded-lg border border-line bg-black"
+            className="max-h-[65%] w-full max-w-xl rounded-[8px] border border-line bg-black"
           />
           <BlobMeta s3Uri={s3Uri} obj={obj} />
         </div>
@@ -674,7 +702,7 @@ function BlobMeta({
   downloadUrl?: string;
 }) {
   return (
-    <div className="w-full max-w-md rounded-lg border border-line bg-canvas p-4 text-xs">
+    <Card className="w-full max-w-md bg-canvas p-4 text-xs">
       {note && <p className="mb-3 text-fg-secondary">{note}</p>}
       <dl className="grid grid-cols-[92px_1fr] gap-x-2 gap-y-1.5">
         <dt className="text-fg-muted">S3 URI</dt>
@@ -687,16 +715,14 @@ function BlobMeta({
         <dd>{obj.last_modified}</dd>
       </dl>
       {downloadUrl && (
-        <a
-          href={downloadUrl}
-          download={obj.key.split("/").pop() || "download"}
-          className="mt-4 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand hover:bg-brand-hover"
-        >
-          <Download className="h-3.5 w-3.5" />
-          Download ({formatBytes(obj.size)})
-        </a>
+        <Button variant="default" size="default" asChild className="mt-4 w-full">
+          <a href={downloadUrl} download={obj.key.split("/").pop() || "download"}>
+            <Download />
+            Download ({formatBytes(obj.size)})
+          </a>
+        </Button>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -742,74 +768,70 @@ function PresignModal({
   }, [tenant, app, bucket, objectKey, method, ttl]);
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-lg overflow-hidden rounded-lg border border-line bg-overlay shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-line-subtle px-4 py-3">
-          <b className="text-sm">Generate presigned URL</b>
-          <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Generate presigned URL</DialogTitle>
+        </DialogHeader>
         <div className="flex flex-col gap-3 p-4 text-xs">
           <div className="break-all font-mono text-fg-secondary">
             {bucket}/{objectKey}
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1 font-medium">
-              Method
-              <select
-                value={method}
-                onChange={(e) => setMethod(e.target.value as "GET" | "PUT")}
-                className="h-8 rounded-md border border-line bg-raised px-2 font-normal"
-              >
-                <option value="GET">GET (download)</option>
-                <option value="PUT">PUT (replace)</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 font-medium">
-              Expires in
-              <select
-                value={ttl}
-                onChange={(e) => setTtl(Number(e.target.value))}
-                className="h-8 rounded-md border border-line bg-raised px-2 font-normal"
-              >
-                <option value={900}>15 minutes</option>
-                <option value={3600}>1 hour</option>
-                <option value={86400}>24 hours</option>
-              </select>
-            </label>
+            <div className="flex flex-col gap-1.5">
+              <Label>Method</Label>
+              <Select value={method} onValueChange={(v) => setMethod(v as "GET" | "PUT")}>
+                <SelectTrigger uiSize="default">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="GET">GET (download)</SelectItem>
+                  <SelectItem value="PUT">PUT (replace)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label>Expires in</Label>
+              <Select value={String(ttl)} onValueChange={(v) => setTtl(Number(v))}>
+                <SelectTrigger uiSize="default">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="900">15 minutes</SelectItem>
+                  <SelectItem value="3600">1 hour</SelectItem>
+                  <SelectItem value="86400">24 hours</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
-          <label className="flex flex-col gap-1 font-medium">
-            Signed URL {expiresAt ? `(expires ${expiresAt})` : ""}
-            <textarea
+          <div className="flex flex-col gap-1.5">
+            <Label>Signed URL {expiresAt ? `(expires ${expiresAt})` : ""}</Label>
+            <Textarea
               readOnly
               value={busy ? "Generating..." : url}
-              className="min-h-20 rounded-md border border-line bg-raised p-2 font-mono text-[11px] font-normal outline-none"
+              className="min-h-20 font-mono text-[11px]"
             />
-          </label>
+          </div>
         </div>
-        <div className="flex justify-end gap-2 border-t border-line-subtle px-4 py-3">
-          <button type="button" onClick={onClose} className="h-8 rounded-md border border-line bg-raised px-3 text-xs cursor-pointer">
+        <DialogFooter>
+          <Button variant="secondary" size="default" onClick={onClose}>
             Close
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="default"
+            size="default"
             disabled={!url || busy}
             onClick={() => {
               void navigator.clipboard?.writeText(url);
               toast.push("Copied presigned URL");
               onClose();
             }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
           >
-            <Copy className="h-3.5 w-3.5" />
+            <Copy />
             Copy link
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

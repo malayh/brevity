@@ -25,7 +25,27 @@
   --color-warn: var(--brv-warn);
   --color-error: var(--brv-error);
   --color-info: var(--brv-info);
+  --color-purple: var(--brv-purple);
   --color-editor: var(--brv-editor-bg);
+  --color-background: var(--brv-canvas);
+  --color-foreground: var(--brv-fg);
+  --color-card: var(--brv-surface);
+  --color-card-foreground: var(--brv-fg);
+  --color-popover: var(--brv-overlay);
+  --color-popover-foreground: var(--brv-fg);
+  --color-primary: var(--brv-brand);
+  --color-primary-foreground: var(--brv-fg-on-brand);
+  --color-secondary: var(--brv-raised);
+  --color-secondary-foreground: var(--brv-fg);
+  --color-muted: var(--brv-raised);
+  --color-muted-foreground: var(--brv-fg-muted);
+  --color-accent: var(--brv-hover);
+  --color-accent-foreground: var(--brv-fg);
+  --color-destructive: var(--brv-error-solid);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--brv-line);
+  --color-input: var(--brv-line);
+  --color-ring: var(--brv-brand-fg);
 }
 
 :root {
@@ -50,10 +70,23 @@
   --brv-brand-subtle: color-mix(in oklab, var(--brv-brand) 14%, transparent);
   --brv-brand-border: color-mix(in oklab, var(--brv-brand) 42%, transparent);
   --brv-ok: oklch(0.79 0.14 155);
+  --brv-ok-subtle: color-mix(in oklab, oklch(0.69 0.15 155) 15%, transparent);
+  --brv-ok-border: color-mix(in oklab, oklch(0.69 0.15 155) 42%, transparent);
   --brv-warn: #f6b74b;
+  --brv-warn-subtle: color-mix(in oklab, oklch(0.77 0.155 72) 15%, transparent);
+  --brv-warn-border: color-mix(in oklab, oklch(0.77 0.155 72) 42%, transparent);
   --brv-error: oklch(0.75 0.17 28);
+  --brv-error-solid: oklch(0.58 0.21 27);
+  --brv-error-subtle: color-mix(in oklab, oklch(0.58 0.21 27) 16%, transparent);
+  --brv-error-border: color-mix(in oklab, oklch(0.58 0.21 27) 44%, transparent);
   --brv-info: oklch(0.78 0.12 245);
+  --brv-info-subtle: color-mix(in oklab, oklch(0.68 0.13 245) 15%, transparent);
+  --brv-info-border: color-mix(in oklab, oklch(0.68 0.13 245) 42%, transparent);
+  --brv-purple: oklch(0.78 0.13 300);
+  --brv-purple-subtle: color-mix(in oklab, oklch(0.78 0.13 300) 15%, transparent);
+  --brv-purple-border: color-mix(in oklab, oklch(0.78 0.13 300) 40%, transparent);
   --brv-editor-bg: oklch(0.165 0.006 205);
+  --brv-shadow-overlay: 0 0 0 1px var(--brv-line), 0 14px 34px -8px oklch(0 0 0 / 0.62), 0 2px 8px oklch(0 0 0 / 0.35);
 }
 
 [data-theme="light"] {
@@ -78,10 +111,23 @@
   --brv-brand-subtle: color-mix(in oklab, var(--brv-brand) 11%, transparent);
   --brv-brand-border: color-mix(in oklab, var(--brv-brand) 36%, transparent);
   --brv-ok: oklch(0.47 0.14 155);
+  --brv-ok-subtle: color-mix(in oklab, oklch(0.55 0.15 155) 15%, transparent);
+  --brv-ok-border: color-mix(in oklab, oklch(0.55 0.15 155) 42%, transparent);
   --brv-warn: oklch(0.54 0.15 65);
+  --brv-warn-subtle: color-mix(in oklab, oklch(0.67 0.16 70) 15%, transparent);
+  --brv-warn-border: color-mix(in oklab, oklch(0.67 0.16 70) 42%, transparent);
   --brv-error: oklch(0.52 0.2 27);
+  --brv-error-solid: oklch(0.54 0.21 27);
+  --brv-error-subtle: color-mix(in oklab, oklch(0.54 0.21 27) 16%, transparent);
+  --brv-error-border: color-mix(in oklab, oklch(0.54 0.21 27) 44%, transparent);
   --brv-info: oklch(0.48 0.15 248);
+  --brv-info-subtle: color-mix(in oklab, oklch(0.56 0.16 248) 15%, transparent);
+  --brv-info-border: color-mix(in oklab, oklch(0.56 0.16 248) 42%, transparent);
+  --brv-purple: oklch(0.48 0.16 298);
+  --brv-purple-subtle: color-mix(in oklab, oklch(0.48 0.16 298) 15%, transparent);
+  --brv-purple-border: color-mix(in oklab, oklch(0.48 0.16 298) 40%, transparent);
   --brv-editor-bg: oklch(0.985 0.002 195);
+  --brv-shadow-overlay: 0 0 0 1px var(--brv-line), 0 12px 28px -8px oklch(0.2 0.01 205 / 0.16), 0 2px 6px oklch(0.2 0.01 205 / 0.08);
 }
 
 html, body, #root {
@@ -96,4 +142,168 @@ body {
   font-size: 13px;
   line-height: 19px;
   -webkit-font-smoothing: antialiased;
+}
+
+.brv-overlay-shadow {
+  box-shadow: var(--brv-shadow-overlay);
+}
+
+.brv-markdown {
+  color: var(--brv-fg);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+.brv-markdown h1 {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--brv-line-subtle);
+}
+
+.brv-markdown h2 {
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
+  margin-top: 1.4rem;
+  margin-bottom: 0.55rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--brv-line-subtle);
+}
+
+.brv-markdown h3 {
+  font-size: 1.02rem;
+  font-weight: 600;
+  margin-top: 1.15rem;
+  margin-bottom: 0.4rem;
+}
+
+.brv-markdown h4,
+.brv-markdown h5,
+.brv-markdown h6 {
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-top: 1rem;
+  margin-bottom: 0.35rem;
+  color: var(--brv-fg-secondary);
+}
+
+.brv-markdown p {
+  margin-top: 0;
+  margin-bottom: 0.75rem;
+}
+
+.brv-markdown ul,
+.brv-markdown ol {
+  margin-top: 0;
+  margin-bottom: 0.85rem;
+  padding-left: 1.45rem;
+}
+
+.brv-markdown ul {
+  list-style-type: disc;
+}
+
+.brv-markdown ol {
+  list-style-type: decimal;
+}
+
+.brv-markdown li {
+  margin-bottom: 0.25rem;
+}
+
+.brv-markdown li > input[type="checkbox"] {
+  margin-right: 0.45rem;
+  accent-color: var(--brv-brand);
+}
+
+.brv-markdown a {
+  color: var(--brv-brand-fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.brv-markdown strong {
+  font-weight: 600;
+  color: var(--brv-fg);
+}
+
+.brv-markdown blockquote {
+  margin: 0.85rem 0;
+  padding: 0.4rem 0.9rem;
+  border-left: 3px solid var(--brv-brand-border);
+  background: var(--brv-raised);
+  border-radius: 0 6px 6px 0;
+  color: var(--brv-fg-secondary);
+}
+
+.brv-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.brv-markdown code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--brv-raised);
+  border: 1px solid var(--brv-line-subtle);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+}
+
+.brv-markdown pre {
+  margin: 0.85rem 0;
+  padding: 0.85rem 1rem;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: var(--brv-editor-bg);
+  border: 1px solid var(--brv-line);
+}
+
+.brv-markdown pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.brv-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--brv-line);
+  margin: 1.25rem 0;
+}
+
+.brv-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.9rem 0;
+  font-size: 12.5px;
+  border: 1px solid var(--brv-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.brv-markdown th,
+.brv-markdown td {
+  text-align: left;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid var(--brv-line-subtle);
+  border-right: 1px solid var(--brv-line-subtle);
+}
+
+.brv-markdown th {
+  background: var(--brv-raised);
+  font-weight: 600;
+  color: var(--brv-fg);
+}
+
+.brv-markdown img {
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid var(--brv-line);
 }

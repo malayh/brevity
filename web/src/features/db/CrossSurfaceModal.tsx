@@ -1,11 +1,22 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Download, ExternalLink, FileCode, Lock, X } from "lucide-react";
-import { classifyFile } from "../../lib/files";
-import { presignBlobApi, readBlobTextApi } from "../blobs/api";
-import { presignFsFile, readFsTextFile } from "../files/api";
+import { Archive, Download, ExternalLink, FileCode, Lock } from "lucide-react";
+import { MarkdownPreview, isMarkdownPath } from "@/components/MarkdownPreview";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { classifyFile } from "@/lib/files";
+import { presignBlobApi, readBlobTextApi } from "@/features/blobs/api";
+import { presignFsFile, readFsTextFile } from "@/features/files/api";
 
-export function parseSurfaceRef(val: unknown): { surface: "fs" | "blob"; bucket?: string; path: string; raw: string } | null {
+export function parseSurfaceRef(
+  val: unknown,
+): { surface: "fs" | "blob"; bucket?: string; path: string; raw: string } | null {
   if (typeof val !== "string") return null;
   const trimmed = val.trim();
   if (trimmed.startsWith("fs://")) {
@@ -94,28 +105,22 @@ export function CrossSurfaceModal({
       : `/${tenant}/${app}/blobs/${encodeURIComponent(parsed.bucket || "")}`;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-line bg-overlay shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-4 py-3">
-          <div className="flex min-w-0 items-center gap-2">
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle className="flex min-w-0 items-center gap-2 font-mono text-xs">
             {parsed.surface === "blob" ? (
               <Archive className="h-4 w-4 shrink-0 text-brand-fg" />
             ) : (
               <FileCode className="h-4 w-4 shrink-0 text-brand-fg" />
             )}
-            <span className="truncate font-mono text-xs font-semibold">{refStr}</span>
-          </div>
-          <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+            <span className="truncate">{refStr}</span>
+          </DialogTitle>
+        </DialogHeader>
 
         <div className="flex flex-1 flex-col gap-3 overflow-auto p-4 text-xs">
           {parsed.surface === "blob" && (
-            <div className="flex items-center gap-1.5 rounded border border-[var(--brv-info)]/35 bg-[var(--brv-info)]/12 px-2.5 py-1.5 text-[var(--brv-info)]">
+            <div className="flex items-center gap-1.5 rounded-[6px] border border-[var(--brv-info-border)] bg-[var(--brv-info-subtle)] px-2.5 py-1.5 text-info">
               <Lock className="h-3.5 w-3.5" />
               <span>Read-only blob preview</span>
             </div>
@@ -124,19 +129,33 @@ export function CrossSurfaceModal({
           {loading ? (
             <div className="py-10 text-center text-fg-muted">Loading preview...</div>
           ) : error ? (
-            <div className="rounded border border-[var(--brv-error)]/40 bg-[var(--brv-error)]/12 p-3 text-[var(--brv-error)]">
+            <div className="rounded-[6px] border border-[var(--brv-error-border)] bg-[var(--brv-error-subtle)] p-3 text-error">
               {error}
             </div>
           ) : kind === "text" && text !== null ? (
-            <pre className="max-h-96 overflow-auto rounded-md border border-line-subtle bg-editor p-3 font-mono text-xs whitespace-pre-wrap">
-              {text}
-            </pre>
+            isMarkdownPath(parsed.path) ? (
+              <div className="max-h-96 overflow-auto rounded-[6px] border border-line-subtle bg-canvas p-5">
+                <MarkdownPreview content={text} />
+              </div>
+            ) : (
+              <pre className="max-h-96 overflow-auto rounded-[6px] border border-line-subtle bg-editor p-3 font-mono text-xs whitespace-pre-wrap">
+                {text}
+              </pre>
+            )
           ) : kind === "image" && signedUrl ? (
-            <img src={signedUrl} alt={parsed.path} className="max-h-96 rounded-md border border-line object-contain" />
+            <img
+              src={signedUrl}
+              alt={parsed.path}
+              className="max-h-96 rounded-[6px] border border-line object-contain"
+            />
           ) : kind === "video" && signedUrl ? (
-            <video controls src={signedUrl} className="max-h-96 w-full rounded-md bg-black" />
+            <video controls src={signedUrl} className="max-h-96 w-full rounded-[6px] bg-black" />
           ) : kind === "pdf" && signedUrl ? (
-            <iframe title={parsed.path} src={signedUrl} className="h-96 w-full rounded-md border border-line bg-white" />
+            <iframe
+              title={parsed.path}
+              src={signedUrl}
+              className="h-96 w-full rounded-[6px] border border-line bg-white"
+            />
           ) : (
             <div className="py-6 text-center text-fg-secondary">
               Binary resource — use Download below to inspect locally.
@@ -144,36 +163,28 @@ export function CrossSurfaceModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
-          <Link
-            to={targetHref}
-            onClick={onClose}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-3 text-xs hover:border-line-strong"
-          >
-            <ExternalLink className="h-3.5 w-3.5" />
-            Open in {parsed.surface === "fs" ? "Files" : "Blobs"}
-          </Link>
+        <DialogFooter className="justify-between">
+          <Button variant="secondary" size="default" asChild>
+            <Link to={targetHref} onClick={onClose}>
+              <ExternalLink />
+              Open in {parsed.surface === "fs" ? "Files" : "Blobs"}
+            </Link>
+          </Button>
           <div className="flex items-center gap-2">
             {downloadUrl && (
-              <a
-                href={downloadUrl}
-                download
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-3 text-xs hover:border-line-strong"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download
-              </a>
+              <Button variant="secondary" size="default" asChild>
+                <a href={downloadUrl} download>
+                  <Download />
+                  Download
+                </a>
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-8 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand cursor-pointer"
-            >
+            <Button variant="default" size="default" onClick={onClose}>
               Done
-            </button>
+            </Button>
           </div>
-        </div>
-      </div>
-    </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

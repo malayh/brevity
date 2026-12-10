@@ -1,9 +1,26 @@
 import { useState } from "react";
 import Papa from "papaparse";
-import { Upload, X } from "lucide-react";
-import type { TableSchema } from "../../lib/api";
-import { useToast } from "../../lib/toast";
+import { Upload } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { TableSchema } from "@/lib/api";
+import { useToast } from "@/lib/toast";
 import { insertRowsApi } from "./api";
+
+const SKIP = "__skip__";
 
 export function exportRowsCsv(tableName: string, columns: string[], rows: Record<string, unknown>[]) {
   const normalized = rows.map((r) => {
@@ -114,20 +131,14 @@ export function ImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        className="flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-line bg-overlay shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-line-subtle px-4 py-3">
-          <b className="text-sm">Import CSV / JSON into {table.name}</b>
-          <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-xl">
+        <DialogHeader>
+          <DialogTitle>Import CSV / JSON into {table.name}</DialogTitle>
+        </DialogHeader>
 
         <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs">
-          <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-md border border-dashed border-line-strong bg-raised p-5 text-center hover:border-brand-border">
+          <label className="flex cursor-pointer flex-col items-center gap-1.5 rounded-[6px] border border-dashed border-line-strong bg-raised p-5 text-center hover:border-brand-border">
             <Upload className="h-5 w-5 text-brand-fg" />
             <span className="font-medium">Choose a .csv or .json file</span>
             <input
@@ -143,28 +154,32 @@ export function ImportModal({
 
           {sourceCols.length > 0 && (
             <>
-              <div className="font-medium">
-                Map columns ({parsedRows.length} rows ready)
-              </div>
+              <div className="font-medium">Map columns ({parsedRows.length} rows ready)</div>
               <div className="flex flex-col gap-1.5">
                 {sourceCols.map((src) => (
                   <div key={src} className="grid grid-cols-[1fr_24px_1fr] items-center gap-2">
-                    <span className="truncate rounded border border-line-subtle bg-raised px-2 py-1 font-mono">
+                    <span className="truncate rounded-[6px] border border-line-subtle bg-raised px-2 py-1 font-mono">
                       {src}
                     </span>
                     <span className="text-center text-fg-muted">→</span>
-                    <select
-                      value={mapping[src] || ""}
-                      onChange={(e) => setMapping((prev) => ({ ...prev, [src]: e.target.value }))}
-                      className="h-7 rounded border border-line bg-raised px-2 font-mono"
+                    <Select
+                      value={mapping[src] || SKIP}
+                      onValueChange={(v) =>
+                        setMapping((prev) => ({ ...prev, [src]: v === SKIP ? "" : v }))
+                      }
                     >
-                      <option value="">Skip column</option>
-                      {tableColNames.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger uiSize="sm" className="font-mono">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={SKIP}>Skip column</SelectItem>
+                        {tableColNames.map((c) => (
+                          <SelectItem key={c} value={c} className="font-mono">
+                            {c}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
                 ))}
               </div>
@@ -172,20 +187,20 @@ export function ImportModal({
           )}
         </div>
 
-        <div className="flex justify-end gap-2 border-t border-line-subtle px-4 py-3">
-          <button type="button" onClick={onClose} className="h-8 rounded-md border border-line bg-raised px-3 text-xs cursor-pointer">
+        <DialogFooter>
+          <Button variant="secondary" size="default" onClick={onClose}>
             Cancel
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="default"
+            size="default"
             disabled={parsedRows.length === 0 || busy}
             onClick={() => void handleImport()}
-            className="h-8 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
           >
             {busy ? "Importing..." : `Import ${parsedRows.length} rows`}
-          </button>
-        </div>
-      </div>
-    </div>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

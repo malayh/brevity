@@ -1,7 +1,17 @@
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { Archive, ArrowRight, Bot, Database, FolderTree, Layers } from "lucide-react";
-import { getAppApi, getSchemaApi, listAuditApi } from "../lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { getAppApi, getSchemaApi, listAuditApi } from "@/lib/api";
 
 export function OverviewPage() {
   const { tenant = "", app = "" } = useParams();
@@ -35,9 +45,9 @@ export function OverviewPage() {
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-lg font-semibold tracking-tight">{app}</h1>
-              <span className="inline-flex h-5 items-center rounded bg-brand-subtle px-2 font-mono text-[11px] font-medium text-brand-fg ring-1 ring-inset ring-brand-border">
+              <Badge variant="brand" className="font-mono">
                 schema v{detail?.app.schema_version ?? "—"}
-              </span>
+              </Badge>
             </div>
             <p className="mt-1 text-fg-secondary">
               {detail?.app.description || "App system of records scope."}
@@ -73,7 +83,7 @@ export function OverviewPage() {
           />
         </section>
 
-        <section className="overflow-hidden rounded-lg border border-line-subtle bg-surface">
+        <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
             <div className="flex items-center gap-2 text-xs font-semibold">
               <Bot className="h-4 w-4 text-brand-fg" />
@@ -87,33 +97,33 @@ export function OverviewPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-line-subtle text-left text-[11px] uppercase tracking-wide text-fg-muted">
-                    <th className="px-4 py-2">Surface</th>
-                    <th className="px-4 py-2">Action</th>
-                    <th className="px-4 py-2">Resource</th>
-                    <th className="px-4 py-2">Actor</th>
-                    <th className="px-4 py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead className="px-4">Surface</TableHead>
+                    <TableHead className="px-4">Action</TableHead>
+                    <TableHead className="px-4">Resource</TableHead>
+                    <TableHead className="px-4">Actor</TableHead>
+                    <TableHead className="px-4">Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {auditRows.slice(0, 8).map((row) => (
-                    <tr key={row.id} className="border-b border-line-subtle last:border-b-0">
-                      <td className="px-4 py-2 font-mono text-fg-secondary">{row.surface}</td>
-                      <td className="px-4 py-2 font-medium">{row.action}</td>
-                      <td className="px-4 py-2 font-mono text-fg-secondary">{row.resource}</td>
-                      <td className="px-4 py-2 font-mono text-fg-muted">
+                    <TableRow key={row.id} className="last:border-b-0">
+                      <TableCell className="px-4 font-mono text-fg-secondary">{row.surface}</TableCell>
+                      <TableCell className="px-4 font-medium">{row.action}</TableCell>
+                      <TableCell className="px-4 font-mono text-fg-secondary">{row.resource}</TableCell>
+                      <TableCell className="px-4 font-mono text-fg-muted">
                         {row.agent_id ? `agent:${row.agent_id}` : row.user_id ? "user" : "system"}
-                      </td>
-                      <td className="px-4 py-2 font-mono">{row.status_code}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="px-4 font-mono">{row.status_code}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
-        </section>
+        </Card>
       </div>
     </div>
   );
@@ -133,19 +143,18 @@ function SurfaceCard({
   desc: string;
 }) {
   return (
-    <Link
-      to={to}
-      className="group flex flex-col gap-2 rounded-lg border border-line-subtle bg-surface p-4 transition-colors hover:border-brand-border"
-    >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 font-semibold">
-          {icon}
-          <span>{title}</span>
+    <Link to={to} className="group block">
+      <Card className="flex h-full flex-col gap-2 p-4 transition-colors hover:border-brand-border">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 font-semibold">
+            {icon}
+            <span>{title}</span>
+          </div>
+          <ArrowRight className="h-4 w-4 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand-fg" />
         </div>
-        <ArrowRight className="h-4 w-4 text-fg-muted transition-transform group-hover:translate-x-0.5 group-hover:text-brand-fg" />
-      </div>
-      <div className="font-mono text-xs text-brand-fg">{metric}</div>
-      <p className="text-xs text-fg-secondary">{desc}</p>
+        <div className="font-mono text-xs text-brand-fg">{metric}</div>
+        <p className="text-xs text-fg-secondary">{desc}</p>
+      </Card>
     </Link>
   );
 }

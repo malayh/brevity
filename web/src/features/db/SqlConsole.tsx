@@ -14,8 +14,36 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useAuth } from "../../lib/auth";
-import { useToast } from "../../lib/toast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/lib/auth";
+import { useToast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import {
   createSavedQueryApi,
   deleteSavedQueryApi,
@@ -27,7 +55,7 @@ import { exportRowsCsv, exportRowsJson } from "./CsvModal";
 import type { SavedQueryRecord, SqlResponse, ViewVisibility } from "./types";
 
 const LazyMonaco = lazy(() =>
-  import("../../components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
+  import("@/components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
 );
 
 export function SqlConsole({
@@ -135,46 +163,47 @@ export function SqlConsole({
   }, [result]);
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-      <aside className="flex max-h-48 shrink-0 flex-col border-b border-line-subtle bg-surface lg:max-h-none lg:w-64 lg:border-r lg:border-b-0">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
+      <aside className="flex max-h-48 shrink-0 flex-col border-b border-line-subtle bg-surface min-[960px]:max-h-none min-[960px]:w-[212px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[248px]">
         <div className="flex flex-col gap-2 border-b border-line-subtle p-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+            <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
               Saved queries ({savedQueries.length})
             </span>
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
+            <div className="flex items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 title="New query"
                 onClick={() => {
                   setActiveId(null);
                   setSql(defaultTable ? `SELECT * FROM ${defaultTable} LIMIT 50;` : "SELECT 1;");
                   setParams([]);
                 }}
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
               >
-                <FilePlus className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
+                <FilePlus />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 title="Save query"
                 onClick={() =>
                   setSaveModal({ existing: savedQueries.find((x) => x.id === activeId) ?? null })
                 }
-                className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
               >
-                <BookmarkPlus className="h-3.5 w-3.5" />
-              </button>
+                <BookmarkPlus />
+              </Button>
             </div>
           </div>
-          <div className="flex h-7 items-center gap-1.5 rounded-md border border-line bg-raised px-2">
-            <Search className="h-3.5 w-3.5 text-fg-muted" />
-            <input
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+            <Input
+              uiSize="sm"
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter queries..."
-              className="w-full bg-transparent text-xs outline-none placeholder:text-fg-muted"
+              className="pl-8"
             />
           </div>
         </div>
@@ -195,41 +224,46 @@ export function SqlConsole({
                     setScope(sq.app_slug ? "app" : "all");
                     setParams(Array.isArray(sq.params) ? sq.params.map(String) : []);
                   }}
-                  className={`flex cursor-pointer items-start gap-1.5 rounded-md border p-2 ${
+                  className={cn(
+                    "flex cursor-pointer items-start gap-1.5 rounded-[6px] border p-2 transition-colors",
                     activeId === sq.id
                       ? "border-brand-border bg-selected"
-                      : "border-transparent hover:bg-hover"
-                  }`}
+                      : "border-transparent hover:bg-hover",
+                  )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-medium text-fg">{sq.name}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-1">
-                      <span className="rounded bg-raised px-1.5 py-0.5 text-[10px] text-fg-secondary">
-                        {sq.visibility}
-                      </span>
-                      <span className="rounded bg-raised px-1.5 py-0.5 font-mono text-[10px] text-fg-muted">
+                      <Badge variant="neutral">{sq.visibility}</Badge>
+                      <Badge variant="neutral" className="font-mono">
                         {sq.app_slug || "all apps"}
-                      </span>
+                      </Badge>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-0.5" onClick={(e) => e.stopPropagation()}>
-                    <button
-                      type="button"
+                  <div
+                    className="flex shrink-0 items-center gap-0.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       title="Edit query metadata"
                       onClick={() => setSaveModal({ existing: sq })}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                     >
-                      <Pencil className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
+                      <Pencil />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       disabled={!canDel}
-                      title={canDel ? "Delete saved query" : "Only creator or tenant owner can delete"}
+                      title={
+                        canDel ? "Delete saved query" : "Only creator or tenant owner can delete"
+                      }
+                      className="hover:text-error"
                       onClick={() => setDeleteTarget(sq)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-[var(--brv-error)] disabled:opacity-30 cursor-pointer"
                     >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
+                      <Trash2 />
+                    </Button>
                   </div>
                 </div>
               );
@@ -239,84 +273,67 @@ export function SqlConsole({
       </aside>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-1.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-md border border-line-subtle bg-raised p-0.5">
-              <button
-                type="button"
-                onClick={() => setScope("app")}
-                className={`h-6 rounded px-2 text-xs font-medium cursor-pointer ${
-                  scope === "app" ? "bg-overlay text-fg shadow-xs" : "text-fg-secondary"
-                }`}
-              >
-                App: {app}
-              </button>
-              <button
-                type="button"
-                onClick={() => setScope("all")}
-                className={`h-6 rounded px-2 text-xs font-medium cursor-pointer ${
-                  scope === "all" ? "bg-overlay text-fg shadow-xs" : "text-fg-secondary"
-                }`}
-              >
-                All tenant apps
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => setParams((p) => [...p, ""])}
-              className="inline-flex h-7 items-center gap-1 rounded border border-line bg-raised px-2 text-xs hover:border-line-strong cursor-pointer"
-            >
-              <Plus className="h-3 w-3" />
+            <Tabs value={scope} onValueChange={(v) => setScope(v as "app" | "all")}>
+              <TabsList>
+                <TabsTrigger value="app">App: {app}</TabsTrigger>
+                <TabsTrigger value="all">All tenant apps</TabsTrigger>
+              </TabsList>
+            </Tabs>
+
+            <Button variant="secondary" size="sm" onClick={() => setParams((p) => [...p, ""])}>
+              <Plus />
               Param ${params.length + 1}
-            </button>
-            <select
-              aria-label="Statement timeout"
-              value={timeoutMs}
-              onChange={(e) => setTimeoutMs(Number(e.target.value))}
-              className="h-7 rounded border border-line bg-raised px-2 font-mono text-xs"
-            >
-              <option value={5000}>5s</option>
-              <option value={30000}>30s</option>
-              <option value={120000}>120s</option>
-            </select>
+            </Button>
+
+            <Select value={String(timeoutMs)} onValueChange={(v) => setTimeoutMs(Number(v))}>
+              <SelectTrigger uiSize="sm" aria-label="Statement timeout" className="w-20 font-mono">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="5000" className="font-mono">
+                  5s
+                </SelectItem>
+                <SelectItem value="30000" className="font-mono">
+                  30s
+                </SelectItem>
+                <SelectItem value="120000" className="font-mono">
+                  120s
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() =>
                 setSaveModal({ existing: savedQueries.find((x) => x.id === activeId) ?? null })
               }
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 font-medium hover:border-line-strong cursor-pointer"
             >
-              <BookmarkPlus className="h-3.5 w-3.5" />
+              <BookmarkPlus />
               Save
-            </button>
-            <button
-              type="button"
-              disabled={running}
-              onClick={() => void execute(true)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 font-medium hover:border-line-strong disabled:opacity-50 cursor-pointer"
-            >
-              <GitBranch className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="secondary" size="sm" disabled={running} onClick={() => void execute(true)}>
+              <GitBranch />
               Explain
-            </button>
-            <button
-              type="button"
-              disabled={running}
-              onClick={() => void execute(false)}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-3 font-medium text-fg-on-brand hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
-            >
-              <Play className="h-3.5 w-3.5" />
+            </Button>
+            <Button variant="default" size="sm" disabled={running} onClick={() => void execute(false)}>
+              <Play />
               {running ? "Running..." : "Run"}
-            </button>
+            </Button>
           </div>
         </div>
 
         {params.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-surface px-4 py-1.5 text-xs">
             {params.map((val, idx) => (
-              <div key={idx} className="inline-flex items-center gap-1 rounded border border-line bg-raised px-2 py-0.5">
+              <div
+                key={idx}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-line bg-raised px-2"
+              >
                 <span className="font-mono text-fg-muted">${idx + 1}</span>
                 <input
                   value={val}
@@ -330,7 +347,7 @@ export function SqlConsole({
                 <button
                   type="button"
                   onClick={() => setParams((p) => p.filter((_, i) => i !== idx))}
-                  className="text-fg-muted hover:text-fg cursor-pointer"
+                  className="cursor-pointer text-fg-muted hover:text-fg"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -356,50 +373,58 @@ export function SqlConsole({
               <button
                 type="button"
                 onClick={() => setResultTab("results")}
-                className={`h-8 border-b-2 px-2 text-xs font-medium cursor-pointer ${
-                  resultTab === "results" ? "border-brand text-fg" : "border-transparent text-fg-secondary"
-                }`}
+                className={cn(
+                  "h-9 cursor-pointer border-b-2 px-2 text-xs font-medium transition-colors",
+                  resultTab === "results"
+                    ? "border-brand text-fg"
+                    : "border-transparent text-fg-secondary hover:text-fg",
+                )}
               >
                 Results {result ? `(${result.data.rows.length} rows · ${result.elapsedMs} ms)` : ""}
               </button>
               <button
                 type="button"
                 onClick={() => setResultTab("explain")}
-                className={`h-8 border-b-2 px-2 text-xs font-medium cursor-pointer ${
-                  resultTab === "explain" ? "border-brand text-fg" : "border-transparent text-fg-secondary"
-                }`}
+                className={cn(
+                  "h-9 cursor-pointer border-b-2 px-2 text-xs font-medium transition-colors",
+                  resultTab === "explain"
+                    ? "border-brand text-fg"
+                    : "border-transparent text-fg-secondary hover:text-fg",
+                )}
               >
                 EXPLAIN plan
               </button>
             </div>
             {result && result.data.columns.length > 0 && (
               <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="xs"
                   onClick={() => exportRowsCsv("query_result", result.data.columns, resultObjects)}
-                  className="inline-flex h-6 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] cursor-pointer"
                 >
-                  <Download className="h-3 w-3" />
+                  <Download />
                   CSV
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
                   onClick={() => exportRowsJson("query_result", resultObjects)}
-                  className="inline-flex h-6 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] cursor-pointer"
                 >
                   JSON
-                </button>
+                </Button>
               </div>
             )}
           </div>
 
           {runError ? (
-            <div className="m-4 rounded-md border border-[var(--brv-error)]/40 bg-[var(--brv-error)]/12 p-3 font-mono text-xs text-[var(--brv-error)]">
+            <div className="m-4 rounded-[6px] border border-[var(--brv-error-border)] bg-[var(--brv-error-subtle)] p-3 font-mono text-xs text-error">
               {runError}
             </div>
           ) : resultTab === "explain" ? (
             <pre className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-fg-secondary">
-              {explainLines ? explainLines.join("\n") : "Click Explain to inspect the PostgreSQL query plan."}
+              {explainLines
+                ? explainLines.join("\n")
+                : "Click Explain to inspect the PostgreSQL query plan."}
             </pre>
           ) : !result ? (
             <div className="grid flex-1 place-items-center text-xs text-fg-muted">
@@ -411,35 +436,38 @@ export function SqlConsole({
             </div>
           ) : (
             <div className="flex-1 overflow-auto">
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="sticky top-0 border-b border-line bg-surface text-left font-mono text-[11px] text-fg-muted">
+              <Table>
+                <TableHeader>
+                  <TableRow className="hover:bg-transparent">
                     {result.data.columns.map((c, idx) => (
-                      <th key={`${c}-${idx}`} className="border-r border-line-subtle px-3 py-2">
+                      <TableHead
+                        key={`${c}-${idx}`}
+                        className="border-r border-line-subtle font-mono normal-case"
+                      >
                         {c}
-                      </th>
+                      </TableHead>
                     ))}
-                  </tr>
-                </thead>
-                <tbody>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {result.data.rows.map((row, rIdx) => (
-                    <tr key={rIdx} className="border-b border-line-subtle hover:bg-hover">
+                    <TableRow key={rIdx}>
                       {row.map((cell, cIdx) => (
-                        <td
+                        <TableCell
                           key={cIdx}
-                          className="max-w-xs truncate border-r border-line-subtle px-3 py-1.5 font-mono"
+                          className="max-w-xs truncate border-r border-line-subtle py-1.5 font-mono"
                         >
                           {cell === null || cell === undefined
                             ? "NULL"
                             : typeof cell === "object"
                               ? JSON.stringify(cell)
                               : String(cell)}
-                        </td>
+                        </TableCell>
                       ))}
-                    </tr>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </div>
@@ -480,37 +508,21 @@ export function SqlConsole({
       )}
 
       {deleteTarget && (
-        <div
-          className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4"
-          onClick={() => setDeleteTarget(null)}
-        >
-          <div
-            className="w-full max-w-md overflow-hidden rounded-lg border border-line bg-overlay shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-line-subtle px-4 py-3">
-              <b className="text-sm">Delete saved query?</b>
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="text-fg-muted hover:text-fg cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+        <Dialog open onOpenChange={(open) => !open && setDeleteTarget(null)}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete saved query?</DialogTitle>
+            </DialogHeader>
             <div className="p-4 text-xs text-fg-secondary">
               Delete <b>{deleteTarget.name}</b> ({deleteTarget.visibility}) permanently?
             </div>
-            <div className="flex justify-end gap-2 border-t border-line-subtle px-4 py-3">
-              <button
-                type="button"
-                onClick={() => setDeleteTarget(null)}
-                className="h-8 rounded-md border border-line bg-raised px-3 text-xs cursor-pointer"
-              >
+            <DialogFooter>
+              <Button variant="secondary" size="default" onClick={() => setDeleteTarget(null)}>
                 Cancel
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="destructive"
+                size="default"
                 onClick={async () => {
                   await deleteSavedQueryApi(tenant, deleteTarget.id);
                   if (activeId === deleteTarget.id) setActiveId(null);
@@ -518,13 +530,12 @@ export function SqlConsole({
                   refreshSaved();
                   setDeleteTarget(null);
                 }}
-                className="h-8 rounded-md bg-[var(--brv-error)] px-3 text-xs font-medium text-white cursor-pointer"
               >
                 Delete query
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );
@@ -541,7 +552,11 @@ function SaveQueryModal({
   app: string;
   defaultScope: "app" | "all";
   onClose: () => void;
-  onSubmit: (v: { name: string; visibility: ViewVisibility; targetScope: "app" | "all" }) => Promise<void>;
+  onSubmit: (v: {
+    name: string;
+    visibility: ViewVisibility;
+    targetScope: "app" | "all";
+  }) => Promise<void>;
 }) {
   const [name, setName] = useState(existing?.name || "Untitled query");
   const [visibility, setVisibility] = useState<ViewVisibility>(existing?.visibility || "shared");
@@ -562,82 +577,69 @@ function SaveQueryModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-md overflow-hidden rounded-lg border border-line bg-overlay shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-line-subtle px-4 py-3">
-          <b className="text-sm">{existing ? "Edit saved query" : "Save SQL query"}</b>
-          <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{existing ? "Edit saved query" : "Save SQL query"}</DialogTitle>
+        </DialogHeader>
         <form onSubmit={handleSubmit}>
           <div className="flex flex-col gap-3 p-4 text-xs">
-            <label className="flex flex-col gap-1 font-medium">
-              Query name *
-              <input
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="sql-query-name">Query name *</Label>
+              <Input
+                id="sql-query-name"
                 autoFocus
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="h-8 rounded-md border border-line bg-raised px-2.5 font-normal outline-none focus:border-brand-border"
               />
-            </label>
+            </div>
             <div className="grid grid-cols-2 gap-3">
-              <div className="flex flex-col gap-1 font-medium">
-                <span>Visibility</span>
-                <div className="inline-flex h-8 rounded-md border border-line-subtle bg-raised p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setVisibility("shared")}
-                    className={`inline-flex flex-1 items-center justify-center gap-1 rounded text-xs cursor-pointer ${
-                      visibility === "shared" ? "bg-overlay text-fg" : "text-fg-secondary"
-                    }`}
-                  >
-                    <Users className="h-3 w-3" />
-                    Shared
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVisibility("personal")}
-                    className={`inline-flex flex-1 items-center justify-center gap-1 rounded text-xs cursor-pointer ${
-                      visibility === "personal" ? "bg-overlay text-fg" : "text-fg-secondary"
-                    }`}
-                  >
-                    <Lock className="h-3 w-3" />
-                    Personal
-                  </button>
-                </div>
-              </div>
-              <label className="flex flex-col gap-1 font-medium">
-                Scope
-                <select
-                  value={targetScope}
-                  onChange={(e) => setTargetScope(e.target.value as "app" | "all")}
-                  className="h-8 rounded-md border border-line bg-raised px-2 font-normal"
+              <div className="flex flex-col gap-1.5">
+                <Label>Visibility</Label>
+                <Tabs
+                  value={visibility}
+                  onValueChange={(v) => setVisibility(v as ViewVisibility)}
                 >
-                  <option value="app">App: {app}</option>
-                  <option value="all">All tenant apps</option>
-                </select>
-              </label>
+                  <TabsList className="grid h-8 w-full grid-cols-2">
+                    <TabsTrigger value="shared" className="h-7 w-full">
+                      <Users className="h-3 w-3" />
+                      Shared
+                    </TabsTrigger>
+                    <TabsTrigger value="personal" className="h-7 w-full">
+                      <Lock className="h-3 w-3" />
+                      Personal
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label>Scope</Label>
+                <Select
+                  value={targetScope}
+                  onValueChange={(v) => setTargetScope(v as "app" | "all")}
+                >
+                  <SelectTrigger uiSize="default">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="app">App: {app}</SelectItem>
+                    <SelectItem value="all">All tenant apps</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
-          <div className="flex justify-end gap-2 border-t border-line-subtle px-4 py-3">
-            <button type="button" onClick={onClose} className="h-8 rounded-md border border-line bg-raised px-3 text-xs cursor-pointer">
+          <DialogFooter>
+            <Button variant="secondary" size="default" onClick={onClose}>
               Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="h-8 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand disabled:opacity-50 cursor-pointer"
-            >
+            </Button>
+            <Button type="submit" variant="default" size="default" disabled={busy}>
               {busy ? "Saving..." : existing ? "Update query" : "Save query"}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

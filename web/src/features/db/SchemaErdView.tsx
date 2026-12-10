@@ -1,9 +1,20 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
-import { getAppApi, type SchemaCatalog } from "../../lib/api";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { getAppApi, type SchemaCatalog } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-const CARD_W = 276;
+const CARD_W = 290;
 const COL_GAP = 140;
 const ROW_GAP = 48;
 
@@ -61,7 +72,10 @@ export function SchemaErdView({
         if (!dstPos) continue;
         const srcColIdx = Math.max(0, t.columns.findIndex((c) => c.name === fk.columns[0]));
         const dstTable = catalog.tables.find((x) => x.name === fk.ref_table);
-        const dstColIdx = Math.max(0, dstTable?.columns.findIndex((c) => c.name === fk.ref_columns[0]) ?? 0);
+        const dstColIdx = Math.max(
+          0,
+          dstTable?.columns.findIndex((c) => c.name === fk.ref_columns[0]) ?? 0,
+        );
         const srcRight = srcPos.x < dstPos.x;
         out.push({
           id: `${t.name}:${fk.name}`,
@@ -82,8 +96,8 @@ export function SchemaErdView({
   );
 
   return (
-    <div className="flex flex-1 flex-col gap-6 overflow-auto p-5">
-      <div className="flex items-center justify-between">
+    <div className="flex flex-1 flex-col gap-5 overflow-auto p-5">
+      <div className="flex items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold">Entity-Relationship Diagram (read-only)</h2>
           <p className="text-xs text-fg-secondary">
@@ -91,25 +105,23 @@ export function SchemaErdView({
           </p>
         </div>
         <div className="flex items-center gap-1.5 text-xs">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(60, z - 15))}
-            className="rounded border border-line bg-raised px-2 py-1 cursor-pointer"
-          >
+          <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.max(60, z - 15))}>
             −
-          </button>
+          </Button>
           <span className="font-mono text-fg-muted">{zoom}%</span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(130, z + 15))}
-            className="rounded border border-line bg-raised px-2 py-1 cursor-pointer"
-          >
+          <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.min(130, z + 15))}>
             +
-          </button>
+          </Button>
         </div>
       </div>
 
-      <div className="overflow-auto rounded-lg border border-line bg-surface/60 p-3">
+      <div
+        className="overflow-auto rounded-[8px] border border-line p-3"
+        style={{
+          backgroundImage: "radial-gradient(var(--brv-line) 1px, transparent 1px)",
+          backgroundSize: "20px 20px",
+        }}
+      >
         <div
           className="relative origin-top-left"
           style={{
@@ -145,25 +157,27 @@ export function SchemaErdView({
               <div
                 key={t.name}
                 style={{ left: pos.x, top: pos.y, width: CARD_W }}
-                className="absolute overflow-hidden rounded-lg border border-line-strong bg-surface shadow-lg"
+                className="absolute overflow-hidden rounded-[8px] border border-line-strong bg-surface brv-overlay-shadow"
               >
                 <div className="flex items-center justify-between border-b border-line bg-raised px-3 py-2 text-xs font-semibold">
                   <span className="truncate font-mono">{t.name}</span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="text-brand-fg"
                     onClick={() => onJumpTable(t.name)}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-medium text-brand-fg hover:underline cursor-pointer"
                   >
                     Open
-                    <ArrowRight className="h-3 w-3" />
-                  </button>
+                    <ArrowRight />
+                  </Button>
                 </div>
                 {t.columns.map((c) => (
                   <div
                     key={c.name}
-                    className={`flex h-[26px] items-center justify-between gap-2 border-b border-line-subtle px-3 font-mono text-[11px] last:border-b-0 ${
-                      fkCols.has(c.name) ? "bg-brand-subtle" : ""
-                    }`}
+                    className={cn(
+                      "flex h-[26px] items-center justify-between gap-2 border-b border-line-subtle px-3 font-mono text-[11.5px] last:border-b-0",
+                      fkCols.has(c.name) && "bg-brand-subtle",
+                    )}
                   >
                     <span className="truncate">
                       {c.is_primary_key && <b className="mr-1 text-brand-fg">PK</b>}
@@ -180,63 +194,63 @@ export function SchemaErdView({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="overflow-hidden rounded-lg border border-line bg-surface">
+        <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5 text-xs font-semibold">
             <span>Applied .brevity migrations ({migrations.length})</span>
             <span className="font-mono text-[11px] text-fg-muted">{app}._brevity_migrations</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-line-subtle text-left text-[11px] text-fg-muted">
-                  <th className="px-3 py-2">#</th>
-                  <th className="px-3 py-2">ID</th>
-                  <th className="px-3 py-2">Applied by</th>
-                  <th className="px-3 py-2">Checksum</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>#</TableHead>
+                  <TableHead>ID</TableHead>
+                  <TableHead>Applied by</TableHead>
+                  <TableHead>Checksum</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {migrations.map((m) => (
-                  <tr key={m.id} className="border-b border-line-subtle last:border-b-0">
-                    <td className="px-3 py-2 font-mono text-fg-muted">{m.ordinal}</td>
-                    <td className="px-3 py-2 font-mono font-medium">{m.id}</td>
-                    <td className="px-3 py-2 font-mono text-fg-secondary">{m.applied_by}</td>
-                    <td className="px-3 py-2 font-mono text-fg-muted">{m.checksum.slice(0, 12)}</td>
-                  </tr>
+                  <TableRow key={m.id} className="last:border-b-0">
+                    <TableCell className="font-mono text-fg-muted">{m.ordinal}</TableCell>
+                    <TableCell className="font-mono font-medium">{m.id}</TableCell>
+                    <TableCell className="font-mono text-fg-secondary">{m.applied_by}</TableCell>
+                    <TableCell className="font-mono text-fg-muted">{m.checksum.slice(0, 12)}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-        </section>
+        </Card>
 
-        <section className="overflow-hidden rounded-lg border border-line bg-surface">
+        <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5 text-xs font-semibold">
             <span>Indexes ({allIndexes.length})</span>
             <span className="font-mono text-[11px] text-fg-muted">pg_index</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-line-subtle text-left text-[11px] text-fg-muted">
-                  <th className="px-3 py-2">Table</th>
-                  <th className="px-3 py-2">Index</th>
-                  <th className="px-3 py-2">Unique</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>Table</TableHead>
+                  <TableHead>Index</TableHead>
+                  <TableHead>Unique</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {allIndexes.map((ix) => (
-                  <tr key={`${ix.table}:${ix.name}`} className="border-b border-line-subtle last:border-b-0">
-                    <td className="px-3 py-2 font-mono">{ix.table}</td>
-                    <td className="px-3 py-2 font-mono text-fg-secondary" title={ix.definition}>
+                  <TableRow key={`${ix.table}:${ix.name}`} className="last:border-b-0">
+                    <TableCell className="font-mono">{ix.table}</TableCell>
+                    <TableCell className="font-mono text-fg-secondary" title={ix.definition}>
                       {ix.name}
-                    </td>
-                    <td className="px-3 py-2 font-mono">{ix.unique ? "yes" : "no"}</td>
-                  </tr>
+                    </TableCell>
+                    <TableCell className="font-mono">{ix.unique ? "yes" : "no"}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-        </section>
+        </Card>
       </div>
     </div>
   );

@@ -19,6 +19,7 @@ import {
   Lock,
   Network,
   Plus,
+  Rows3,
   Search,
   SlidersHorizontal,
   Table2,
@@ -26,9 +27,22 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { getSchemaApi, listAuditApi, type ColumnSchema } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { useToast } from "../../lib/toast";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { getSchemaApi, listAuditApi, type ColumnSchema } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { useToast } from "@/lib/toast";
+import { cn } from "@/lib/utils";
 import {
   createViewApi,
   deleteRowByPkApi,
@@ -59,6 +73,7 @@ import type {
 import { ViewConfigModal } from "./ViewConfigModal";
 
 const PAGE_SIZE = 100;
+const GROUP_OFF = "__off__";
 
 export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "schema" }) {
   const { tenant = "", app = "", table: routeTable, viewId: routeViewId } = useParams();
@@ -106,8 +121,6 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
   const [filterOpen, setFilterOpen] = useState(false);
   const [filterGroup, setFilterGroup] = useState<FilterGroup>({ op: "and", conditions: [] });
   const [sortSpecs, setSortSpecs] = useState<SortSpec[]>([]);
-  const [sortOpen, setSortOpen] = useState(false);
-  const [fieldsOpen, setFieldsOpen] = useState(false);
   const [groupBy, setGroupBy] = useState<string | null>(null);
   const [rowHeight, setRowHeight] = useState<RowHeightMode>("medium");
   const [hiddenCols, setHiddenCols] = useState<Set<string>>(new Set());
@@ -116,10 +129,14 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
-  const [drawerState, setDrawerState] = useState<null | { isNew: boolean; row: Record<string, unknown> | null }>(null);
+  const [drawerState, setDrawerState] = useState<
+    null | { isNew: boolean; row: Record<string, unknown> | null }
+  >(null);
   const [surfaceRef, setSurfaceRef] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const [viewModal, setViewModal] = useState<null | { mode: "create" | "settings"; view: UiViewRecord | null }>(null);
+  const [viewModal, setViewModal] = useState<
+    null | { mode: "create" | "settings"; view: UiViewRecord | null }
+  >(null);
 
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(searchInput), 250);
@@ -261,9 +278,9 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-sm font-semibold">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
             <Database className="h-4 w-4 text-brand-fg" />
             {section === "sql"
               ? "SQL Console"
@@ -271,30 +288,27 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                 ? "Schema ERD & Migrations"
                 : activeTable?.name || "Database"}
           </span>
-          <span className="inline-flex h-5 items-center gap-1 rounded bg-raised px-2 font-mono text-[11px] text-fg-secondary ring-1 ring-inset ring-line">
-            <Lock className="h-3 w-3" />
-            schema v{catalog?.schema_version ?? "—"} · read-only
-          </span>
+          <Badge variant="neutral" className="font-mono">
+            <Lock />
+            Schema v{catalog?.schema_version ?? "—"} · read-only
+          </Badge>
           {lastAgentWrite && (
-            <span className="inline-flex h-5 items-center gap-1 rounded bg-[var(--brv-info)]/15 px-2 text-[11px] font-medium text-[var(--brv-info)] ring-1 ring-inset ring-[var(--brv-info)]/35">
-              <Bot className="h-3 w-3" />
+            <Badge variant="info">
+              <Bot />
               agent:{lastAgentWrite.agent_id}
-            </span>
+            </Badge>
           )}
         </div>
 
         {section === "tables" && activeTable && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 text-xs font-medium hover:border-line-strong cursor-pointer"
-            >
-              <Upload className="h-3.5 w-3.5" />
+            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+              <Upload />
               Import
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() =>
                 exportRowsCsv(
                   activeTable.name,
@@ -302,33 +316,32 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                   rows,
                 )
               }
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 text-xs font-medium hover:border-line-strong cursor-pointer"
             >
-              <Download className="h-3.5 w-3.5" />
+              <Download />
               CSV
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => exportRowsJson(activeTable.name, rows)}
-              className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 text-xs font-medium hover:border-line-strong cursor-pointer"
             >
               JSON
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
               onClick={() => setDrawerState({ isNew: true, row: null })}
-              className="inline-flex h-7 items-center gap-1 rounded-md bg-brand px-2.5 text-xs font-medium text-fg-on-brand hover:bg-brand-hover cursor-pointer"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus />
               Add row
-            </button>
+            </Button>
           </div>
         )}
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface p-2 lg:max-h-none lg:w-56 lg:border-r lg:border-b-0">
-          <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
+        <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[196px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[224px]">
+          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
             Tables ({tables.length})
           </div>
           {tables.map((t) => {
@@ -338,17 +351,18 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                 key={t.name}
                 type="button"
                 onClick={() => navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(t.name)}`)}
-                className={`flex h-7 w-full items-center justify-between gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
+                className={cn(
+                  "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                   isAct
                     ? "bg-selected font-medium text-fg"
-                    : "text-fg-secondary hover:bg-hover hover:text-fg"
-                }`}
+                    : "text-fg-secondary hover:bg-hover hover:text-fg",
+                )}
               >
                 <span className="flex min-w-0 items-center gap-1.5">
-                  <Table2 className={`h-3.5 w-3.5 shrink-0 ${isAct ? "text-brand-fg" : "text-fg-muted"}`} />
+                  <Table2 className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")} />
                   <span className="truncate font-mono">{t.name}</span>
                 </span>
-                <span className="font-mono text-[10px] text-fg-muted">{t.row_estimate}</span>
+                <span className="font-mono text-[10px] text-fg-muted tabular-nums">{t.row_estimate}</span>
               </button>
             );
           })}
@@ -356,26 +370,27 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           {activeTable && (
             <>
               <div className="mt-3 flex items-center justify-between px-2 py-1">
-                <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
-                  Views · {activeTable.name}
+                <span className="truncate text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+                  Saved views · {activeTable.name}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
                   title="Create view"
                   onClick={() => setViewModal({ mode: "create", view: null })}
-                  className="inline-flex h-5 w-5 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
+                  <Plus />
+                </Button>
               </div>
               <button
                 type="button"
                 onClick={() => navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}`)}
-                className={`flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
+                className={cn(
+                  "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                   section === "tables" && !activeView
                     ? "bg-selected font-medium text-fg"
-                    : "text-fg-secondary hover:bg-hover hover:text-fg"
-                }`}
+                    : "text-fg-secondary hover:bg-hover hover:text-fg",
+                )}
               >
                 <Table2 className="h-3.5 w-3.5 text-fg-muted" />
                 <span className="truncate">Default grid</span>
@@ -391,39 +406,45 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                           `/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}`,
                         )
                       }
-                      className={`flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
+                      className={cn(
+                        "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                         isAct
                           ? "bg-selected font-medium text-fg"
-                          : "text-fg-secondary hover:bg-hover hover:text-fg"
-                      }`}
+                          : "text-fg-secondary hover:bg-hover hover:text-fg",
+                      )}
                     >
                       {viewIcon(v.view_type)}
                       <span className="truncate">{v.name}</span>
-                      {v.visibility === "personal" && <Lock className="ml-auto h-3 w-3 shrink-0 text-fg-muted" />}
+                      {v.visibility === "personal" && (
+                        <Lock className="ml-auto h-3 w-3 shrink-0 text-fg-muted" />
+                      )}
                     </button>
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
                       title="Configure view"
                       onClick={() => setViewModal({ mode: "settings", view: v })}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                     >
-                      <SlidersHorizontal className="h-3 w-3" />
-                    </button>
+                      <SlidersHorizontal />
+                    </Button>
                   </div>
                 );
               })}
             </>
           )}
 
-          <div className="mt-3 px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+          <div className="mt-3 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
             Tools
           </div>
           <button
             type="button"
             onClick={() => navigate(`/${tenant}/${app}/db/sql`)}
-            className={`flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
-              section === "sql" ? "bg-selected font-medium text-fg" : "text-fg-secondary hover:bg-hover hover:text-fg"
-            }`}
+            className={cn(
+              "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+              section === "sql"
+                ? "bg-selected font-medium text-fg"
+                : "text-fg-secondary hover:bg-hover hover:text-fg",
+            )}
           >
             <Terminal className="h-3.5 w-3.5 text-fg-muted" />
             <span>SQL Console</span>
@@ -431,9 +452,12 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           <button
             type="button"
             onClick={() => navigate(`/${tenant}/${app}/db/schema`)}
-            className={`flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs cursor-pointer ${
-              section === "schema" ? "bg-selected font-medium text-fg" : "text-fg-secondary hover:bg-hover hover:text-fg"
-            }`}
+            className={cn(
+              "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+              section === "schema"
+                ? "bg-selected font-medium text-fg"
+                : "text-fg-secondary hover:bg-hover hover:text-fg",
+            )}
           >
             <Network className="h-3.5 w-3.5 text-fg-muted" />
             <span>Schema ERD</span>
@@ -465,46 +489,52 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           ) : (
             <>
               <div className="flex items-center gap-1 overflow-x-auto border-b border-line-subtle bg-surface px-4">
-                {(["grid", "list", "kanban", "gallery", "calendar", "form"] as ViewType[]).map((vt) => (
-                  <button
-                    key={vt}
-                    type="button"
-                    onClick={() => setViewMode(vt)}
-                    className={`inline-flex h-9 shrink-0 items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium capitalize cursor-pointer ${
-                      viewMode === vt
-                        ? "border-brand text-fg"
-                        : "border-transparent text-fg-secondary hover:text-fg"
-                    }`}
-                  >
-                    {viewIcon(vt)}
-                    {vt}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => setViewModal({ mode: "create", view: null })}
-                  className="ml-auto inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-xs text-fg-secondary hover:bg-hover hover:text-fg cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New view
-                </button>
-                {activeView && (
-                  <button
-                    type="button"
-                    onClick={() => setViewModal({ mode: "settings", view: activeView })}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded px-2 text-xs text-fg-secondary hover:bg-hover hover:text-fg cursor-pointer"
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    Configure
-                  </button>
+                {(["grid", "list", "kanban", "gallery", "calendar", "form"] as ViewType[]).map(
+                  (vt) => (
+                    <button
+                      key={vt}
+                      type="button"
+                      onClick={() => setViewMode(vt)}
+                      className={cn(
+                        "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-2.5 text-xs font-medium capitalize transition-colors",
+                        viewMode === vt
+                          ? "border-brand text-fg"
+                          : "border-transparent text-fg-secondary hover:text-fg",
+                      )}
+                    >
+                      {viewIcon(vt)}
+                      {vt}
+                    </button>
+                  ),
                 )}
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setViewModal({ mode: "create", view: null })}
+                  >
+                    <Plus />
+                    New view
+                  </Button>
+                  {activeView && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setViewModal({ mode: "settings", view: activeView })}
+                    >
+                      <SlidersHorizontal />
+                      Configure
+                    </Button>
+                  )}
+                </div>
               </div>
 
               {viewMode !== "form" && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-1.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
+                    <Button
+                      variant={filterOpen || activeFilterCount > 0 ? "default" : "secondary"}
+                      size="sm"
                       onClick={() => {
                         setFilterOpen((v) => !v);
                         if (!filterOpen && filterGroup.conditions.length === 0 && activeTable.columns[0]) {
@@ -514,139 +544,158 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                           });
                         }
                       }}
-                      className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 font-medium cursor-pointer ${
-                        filterOpen || activeFilterCount > 0
-                          ? "border-transparent bg-brand text-fg-on-brand"
-                          : "border-line bg-raised hover:border-line-strong"
-                      }`}
                     >
-                      <Filter className="h-3.5 w-3.5" />
+                      <Filter />
                       Filter{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-                    </button>
+                    </Button>
 
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setSortOpen((v) => !v)}
-                        className={`inline-flex h-7 items-center gap-1 rounded-md border px-2.5 font-medium cursor-pointer ${
-                          sortSpecs.length > 0
-                            ? "border-brand-border bg-selected text-fg"
-                            : "border-line bg-raised hover:border-line-strong"
-                        }`}
-                      >
-                        <ArrowUpDown className="h-3.5 w-3.5" />
-                        Sort{sortSpecs.length > 0 ? ` (${sortSpecs.length})` : ""}
-                      </button>
-                      {sortOpen && (
-                        <div className="absolute top-8 left-0 z-30 w-72 rounded-lg border border-line bg-overlay p-3 shadow-2xl">
-                          <div className="mb-2 flex items-center justify-between font-semibold">
-                            <span>Sort order</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const first = activeTable.columns[0]?.name;
-                                if (first) setSortSpecs((s) => [...s, { column: first, dir: "asc" }]);
-                              }}
-                              className="text-brand-fg hover:underline cursor-pointer"
-                            >
-                              + Add
-                            </button>
-                          </div>
-                          {sortSpecs.length === 0 ? (
-                            <div className="py-2 text-fg-muted">No sorts applied.</div>
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              {sortSpecs.map((s, idx) => (
-                                <div key={idx} className="flex items-center gap-1">
-                                  <select
-                                    value={s.column}
-                                    onChange={(e) => {
-                                      const next = [...sortSpecs];
-                                      next[idx] = { ...s, column: e.target.value };
-                                      setSortSpecs(next);
-                                      void persistActiveViewPatch({ sort: next });
-                                    }}
-                                    className="h-7 flex-1 rounded border border-line bg-raised px-1.5 font-mono"
-                                  >
-                                    {activeTable.columns.map((c) => (
-                                      <option key={c.name} value={c.name}>
-                                        {c.name}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <select
-                                    value={s.dir}
-                                    onChange={(e) => {
-                                      const next = [...sortSpecs];
-                                      next[idx] = { ...s, dir: e.target.value as "asc" | "desc" };
-                                      setSortSpecs(next);
-                                      void persistActiveViewPatch({ sort: next });
-                                    }}
-                                    className="h-7 w-16 rounded border border-line bg-raised px-1"
-                                  >
-                                    <option value="asc">ASC</option>
-                                    <option value="desc">DESC</option>
-                                  </select>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      const next = sortSpecs.filter((_, i) => i !== idx);
-                                      setSortSpecs(next);
-                                      void persistActiveViewPatch({ sort: next });
-                                    }}
-                                    className="text-fg-muted hover:text-[var(--brv-error)] cursor-pointer"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          )}
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant={sortSpecs.length > 0 ? "selected" : "secondary"}
+                          size="sm"
+                        >
+                          <ArrowUpDown />
+                          Sort{sortSpecs.length > 0 ? ` (${sortSpecs.length})` : ""}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-80">
+                        <div className="mb-2.5 flex items-center justify-between">
+                          <span className="font-semibold text-fg">Sort order</span>
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            className="text-brand-fg"
+                            onClick={() => {
+                              const first = activeTable.columns[0]?.name;
+                              if (first) {
+                                const next: SortSpec[] = [...sortSpecs, { column: first, dir: "asc" }];
+                                setSortSpecs(next);
+                                void persistActiveViewPatch({ sort: next });
+                              }
+                            }}
+                          >
+                            <Plus />
+                            Add sort
+                          </Button>
                         </div>
-                      )}
-                    </div>
+                        {sortSpecs.length === 0 ? (
+                          <div className="py-2 text-fg-muted">No sorts applied.</div>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {sortSpecs.map((s, idx) => (
+                              <div key={idx} className="flex items-center gap-1.5">
+                                <Select
+                                  value={s.column}
+                                  onValueChange={(v) => {
+                                    const next = [...sortSpecs];
+                                    next[idx] = { ...s, column: v };
+                                    setSortSpecs(next);
+                                    void persistActiveViewPatch({ sort: next });
+                                  }}
+                                >
+                                  <SelectTrigger uiSize="sm" className="flex-1 font-mono">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {activeTable.columns.map((c) => (
+                                      <SelectItem key={c.name} value={c.name} className="font-mono">
+                                        {c.name}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                <Select
+                                  value={s.dir}
+                                  onValueChange={(v) => {
+                                    const next = [...sortSpecs];
+                                    next[idx] = { ...s, dir: v as "asc" | "desc" };
+                                    setSortSpecs(next);
+                                    void persistActiveViewPatch({ sort: next });
+                                  }}
+                                >
+                                  <SelectTrigger uiSize="sm" className="w-20 font-mono">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="asc">ASC</SelectItem>
+                                    <SelectItem value="desc">DESC</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="hover:text-error"
+                                  onClick={() => {
+                                    const next = sortSpecs.filter((_, i) => i !== idx);
+                                    setSortSpecs(next);
+                                    void persistActiveViewPatch({ sort: next });
+                                  }}
+                                >
+                                  <Trash2 />
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </PopoverContent>
+                    </Popover>
 
-                    <label className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2">
-                      <Layers className="h-3.5 w-3.5 text-fg-muted" />
-                      <select
+                    <Select
+                      value={groupBy || GROUP_OFF}
+                      onValueChange={(v) => {
+                        const next = v === GROUP_OFF ? null : v;
+                        setGroupBy(next);
+                        void persistActiveViewPatch({ groupBy: next });
+                      }}
+                    >
+                      <SelectTrigger
+                        uiSize="sm"
                         aria-label="Group by"
-                        value={groupBy || ""}
-                        onChange={(e) => {
-                          const next = e.target.value || null;
-                          setGroupBy(next);
-                          void persistActiveViewPatch({ groupBy: next });
-                        }}
-                        className="bg-transparent font-mono text-xs outline-none"
+                        className={cn(
+                          "w-auto min-w-[126px]",
+                          groupBy && "border-brand-border bg-selected",
+                        )}
                       >
-                        <option value="">Group: off</option>
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Layers className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                          <SelectValue />
+                        </span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={GROUP_OFF}>Group: off</SelectItem>
                         {activeTable.columns.map((c) => (
-                          <option key={c.name} value={c.name}>
+                          <SelectItem key={c.name} value={c.name} className="font-mono">
                             Group: {c.name}
-                          </option>
+                          </SelectItem>
                         ))}
-                      </select>
-                    </label>
+                      </SelectContent>
+                    </Select>
 
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setFieldsOpen((v) => !v)}
-                        className="inline-flex h-7 items-center gap-1 rounded-md border border-line bg-raised px-2.5 hover:border-line-strong cursor-pointer"
-                      >
-                        <Columns3 className="h-3.5 w-3.5" />
-                        Fields ({activeTable.columns.length - hiddenCols.size}/{activeTable.columns.length})
-                      </button>
-                      {fieldsOpen && (
-                        <div className="absolute top-8 left-0 z-30 max-h-64 w-56 overflow-y-auto rounded-lg border border-line bg-overlay p-2 shadow-2xl">
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          variant={hiddenCols.size > 0 ? "selected" : "secondary"}
+                          size="sm"
+                        >
+                          <Columns3 />
+                          Fields ({activeTable.columns.length - hiddenCols.size}/
+                          {activeTable.columns.length})
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-60 p-2">
+                        <div className="px-2 pb-1.5 text-[11px] font-semibold text-fg-muted">
+                          Toggle columns
+                        </div>
+                        <div className="flex max-h-64 flex-col gap-0.5 overflow-y-auto">
                           {activeTable.columns.map((c) => (
                             <label
                               key={c.name}
-                              className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 font-mono hover:bg-hover"
+                              className="flex cursor-pointer items-center gap-2 rounded-[5px] px-2 py-1.5 font-mono hover:bg-hover"
                             >
-                              <input
-                                type="checkbox"
+                              <Checkbox
                                 checked={!hiddenCols.has(c.name)}
-                                onChange={() => {
+                                onCheckedChange={() => {
                                   const next = new Set(hiddenCols);
                                   if (next.has(c.name)) next.delete(c.name);
                                   else next.add(c.name);
@@ -658,40 +707,43 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                             </label>
                           ))}
                         </div>
-                      )}
-                    </div>
+                      </PopoverContent>
+                    </Popover>
 
-                    <select
-                      aria-label="Row height"
+                    <Select
                       value={rowHeight}
-                      onChange={(e) => {
-                        const next = e.target.value as RowHeightMode;
+                      onValueChange={(v) => {
+                        const next = v as RowHeightMode;
                         setRowHeight(next);
                         void persistActiveViewPatch({ rowHeight: next });
                       }}
-                      className="h-7 rounded-md border border-line bg-raised px-2 text-xs"
                     >
-                      <option value="short">Short</option>
-                      <option value="medium">Medium</option>
-                      <option value="tall">Tall</option>
-                      <option value="extra">Extra tall</option>
-                    </select>
+                      <SelectTrigger uiSize="sm" aria-label="Row height" className="w-auto min-w-[108px]">
+                        <span className="inline-flex items-center gap-1.5 truncate">
+                          <Rows3 className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                          <SelectValue />
+                        </span>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="short">Short</SelectItem>
+                        <SelectItem value="medium">Medium</SelectItem>
+                        <SelectItem value="tall">Tall</SelectItem>
+                        <SelectItem value="extra">Extra tall</SelectItem>
+                      </SelectContent>
+                    </Select>
 
                     {selectedKeys.size > 0 && activeTable.primary_key.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => void handleBulkDelete()}
-                        className="inline-flex h-7 items-center gap-1 rounded-md bg-[var(--brv-error)] px-2.5 font-medium text-white cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
+                      <Button variant="destructive" size="sm" onClick={() => void handleBulkDelete()}>
+                        <Trash2 />
                         Delete ({selectedKeys.size})
-                      </button>
+                      </Button>
                     )}
                   </div>
 
-                  <div className="flex h-7 w-52 items-center gap-1.5 rounded-md border border-line bg-raised px-2 focus-within:border-brand-border">
-                    <Search className="h-3.5 w-3.5 text-fg-muted" />
-                    <input
+                  <div className="relative w-56">
+                    <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+                    <Input
+                      uiSize="sm"
                       type="search"
                       value={searchInput}
                       onChange={(e) => {
@@ -699,7 +751,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                         setOffset(0);
                       }}
                       placeholder="Quick search rows..."
-                      className="w-full bg-transparent text-xs outline-none placeholder:text-fg-muted"
+                      className="pl-8"
                     />
                   </div>
                 </div>
@@ -807,22 +859,22 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                     Showing {rows.length === 0 ? 0 : offset + 1}–{offset + rows.length} of {total}
                   </span>
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="icon-xs"
                       disabled={offset === 0}
                       onClick={() => setOffset((o) => Math.max(0, o - PAGE_SIZE))}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border border-line bg-raised disabled:opacity-40 cursor-pointer"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
+                      <ChevronLeft />
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="icon-xs"
                       disabled={offset + rows.length >= total}
                       onClick={() => setOffset((o) => o + PAGE_SIZE)}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded border border-line bg-raised disabled:opacity-40 cursor-pointer"
                     >
-                      <ChevronRight className="h-3.5 w-3.5" />
-                    </button>
+                      <ChevronRight />
+                    </Button>
                   </div>
                 </footer>
               )}

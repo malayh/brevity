@@ -1,5 +1,15 @@
 import { Plus, Trash2 } from "lucide-react";
-import type { ColumnSchema } from "../../lib/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { ColumnSchema } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import {
   isFilterGroup,
   type FilterCondition,
@@ -7,6 +17,8 @@ import {
   type FilterNode,
   type FilterOp,
 } from "./types";
+
+const NONE = "__none__";
 
 const OPS: Array<{ value: FilterOp; label: string; needsValue: boolean }> = [
   { value: "eq", label: "=", needsValue: true },
@@ -130,58 +142,52 @@ function GroupEditor({
 
   return (
     <div
-      className={`flex flex-col gap-2 ${
-        depth > 0 ? "ml-4 rounded-md border border-line bg-canvas p-2.5" : ""
-      }`}
+      className={cn(
+        "flex flex-col gap-2",
+        depth > 0 && "ml-4 rounded-[6px] border border-line bg-canvas p-2.5",
+      )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
           {depth === 0 ? "Where" : "Group"}
         </span>
-        <select
+        <Select
           value={group.op}
-          onChange={(e) => onChange({ ...group, op: e.target.value as "and" | "or" })}
-          className="h-6 rounded border border-line bg-raised px-1.5 font-mono text-[11px] font-semibold uppercase"
+          onValueChange={(v) => onChange({ ...group, op: v as "and" | "or" })}
         >
-          <option value="and">AND</option>
-          <option value="or">OR</option>
-        </select>
-        <button
-          type="button"
-          onClick={addCondition}
-          className="inline-flex h-6 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] hover:border-line-strong cursor-pointer"
-        >
-          <Plus className="h-3 w-3" />
+          <SelectTrigger uiSize="xs" className="w-[74px] font-mono font-semibold uppercase">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="and">AND</SelectItem>
+            <SelectItem value="or">OR</SelectItem>
+          </SelectContent>
+        </Select>
+        <Button variant="secondary" size="xs" onClick={addCondition}>
+          <Plus />
           Condition
-        </button>
+        </Button>
         {depth < 2 && (
-          <button
-            type="button"
-            onClick={addNestedGroup}
-            className="inline-flex h-6 items-center gap-1 rounded border border-line bg-raised px-2 text-[11px] hover:border-line-strong cursor-pointer"
-          >
-            <Plus className="h-3 w-3" />
+          <Button variant="secondary" size="xs" onClick={addNestedGroup}>
+            <Plus />
             {group.op === "and" ? "OR Group" : "AND Group"}
-          </button>
+          </Button>
         )}
         {depth === 0 && onClear && (
-          <button
-            type="button"
-            onClick={onClear}
-            className="ml-auto text-[11px] text-fg-muted hover:text-fg cursor-pointer"
-          >
+          <Button variant="ghost" size="xs" onClick={onClear} className="ml-auto">
             Clear all
-          </button>
+          </Button>
         )}
         {onRemove && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-xs"
             onClick={onRemove}
-            className="ml-auto text-fg-muted hover:text-[var(--brv-error)] cursor-pointer"
+            className="ml-auto hover:text-error"
             title="Remove group"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-          </button>
+            <Trash2 />
+          </Button>
         )}
       </div>
 
@@ -230,61 +236,75 @@ function ConditionRow({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <select
+      <Select
         value={condition.column}
-        onChange={(e) => onChange({ ...condition, column: e.target.value })}
-        className="h-7 rounded border border-line bg-raised px-2 font-mono text-xs"
+        onValueChange={(v) => onChange({ ...condition, column: v })}
       >
-        {columns.map((c) => (
-          <option key={c.name} value={c.name}>
-            {c.name}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger uiSize="sm" className="w-40 font-mono">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {columns.map((c) => (
+            <SelectItem key={c.name} value={c.name} className="font-mono">
+              {c.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
-      <select
+      <Select
         value={condition.op}
-        onChange={(e) => onChange({ ...condition, op: e.target.value as FilterOp })}
-        className="h-7 rounded border border-line bg-raised px-2 text-xs"
+        onValueChange={(v) => onChange({ ...condition, op: v as FilterOp })}
       >
-        {OPS.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger uiSize="sm" className="w-32">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {OPS.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
 
       {opDef.needsValue &&
         (presetValues && (condition.op === "eq" || condition.op === "neq") ? (
-          <select
-            value={displayVal}
-            onChange={(e) => onChange({ ...condition, value: e.target.value })}
-            className="h-7 min-w-36 rounded border border-line bg-raised px-2 text-xs"
+          <Select
+            value={displayVal || NONE}
+            onValueChange={(v) => onChange({ ...condition, value: v === NONE ? "" : v })}
           >
-            <option value="">Select value...</option>
-            {presetValues.map((v) => (
-              <option key={v} value={v}>
-                {v}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger uiSize="sm" className="w-40">
+              <SelectValue placeholder="Select value..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Select value...</SelectItem>
+              {presetValues.map((v) => (
+                <SelectItem key={v} value={v}>
+                  {v}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : (
-          <input
+          <Input
+            uiSize="sm"
             value={displayVal}
             onChange={(e) => onChange({ ...condition, value: e.target.value })}
             placeholder={condition.op === "in" || condition.op === "not_in" ? "val1, val2" : "Value..."}
-            className="h-7 min-w-40 rounded border border-line bg-raised px-2 font-mono text-xs outline-none focus:border-brand-border"
+            className="w-44 font-mono"
           />
         ))}
 
-      <button
-        type="button"
+      <Button
+        variant="ghost"
+        size="icon-sm"
         onClick={onRemove}
-        className="inline-flex h-7 w-7 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-[var(--brv-error)] cursor-pointer"
+        className="hover:text-error"
         title="Remove condition"
       >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
+        <Trash2 />
+      </Button>
     </div>
   );
 }

@@ -1,10 +1,23 @@
 import { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Archive, ChevronDown, ChevronRight, FileCode, Maximize2 } from "lucide-react";
-import type { ColumnSchema, TableSchema } from "../../lib/api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import type { ColumnSchema, TableSchema } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { coerceColumnValue, formatCellForInput } from "./RecordDrawer";
 import { parseSurfaceRef } from "./CrossSurfaceModal";
 import type { AggregateFn, GroupBucket, RowHeightMode } from "./types";
+
+const NONE = "__none__";
 
 const ROW_HEIGHTS: Record<RowHeightMode, number> = {
   short: 32,
@@ -159,19 +172,18 @@ export function GridView({
 
     if (col.pg_type.startsWith("vector")) {
       return (
-        <span className="inline-flex rounded bg-purple-500/15 px-1.5 py-0.5 font-mono text-[10px] text-purple-300">
+        <Badge variant="purple" className="font-mono">
           {val ? col.pg_type : "NULL"}
-        </span>
+        </Badge>
       );
     }
 
     if (/^bool/i.test(col.pg_type)) {
       return (
-        <input
-          type="checkbox"
+        <Checkbox
           disabled={!canEdit || col.is_generated}
           checked={Boolean(val)}
-          onChange={(e) => void onInlinePatch(row, col, e.target.checked)}
+          onCheckedChange={(checked) => void onInlinePatch(row, col, checked === true)}
         />
       );
     }
@@ -179,33 +191,41 @@ export function GridView({
     if (currentEdit) {
       if (presets && presets.length > 0) {
         return (
-          <select
-            autoFocus
-            value={currentEdit.value}
-            onChange={(e) => void commitEdit(row, col, e.target.value)}
-            onBlur={() => setEditing(null)}
-            className="h-6 w-full rounded border border-brand bg-canvas px-1.5 font-mono text-xs outline-none"
+          <Select
+            defaultOpen
+            value={currentEdit.value || NONE}
+            onValueChange={(v) => void commitEdit(row, col, v === NONE ? "" : v)}
+            onOpenChange={(open) => {
+              if (!open) setEditing(null);
+            }}
           >
-            {col.nullable && <option value="">NULL</option>}
-            {presets.map((opt) => (
-              <option key={opt} value={opt}>
-                {opt}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger uiSize="xs" className="border-brand bg-canvas font-mono">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {col.nullable && <SelectItem value={NONE}>NULL</SelectItem>}
+              {presets.map((opt) => (
+                <SelectItem key={opt} value={opt} className="font-mono">
+                  {opt}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         );
       }
       return (
         <input
           autoFocus
           value={currentEdit.value}
-          onChange={(e) => setEditing({ rowKey: currentEdit.rowKey, col: currentEdit.col, value: e.target.value })}
+          onChange={(e) =>
+            setEditing({ rowKey: currentEdit.rowKey, col: currentEdit.col, value: e.target.value })
+          }
           onBlur={() => void commitEdit(row, col, currentEdit.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void commitEdit(row, col, currentEdit.value);
             if (e.key === "Escape") setEditing(null);
           }}
-          className="h-6 w-full rounded border border-brand bg-canvas px-1.5 font-mono text-xs outline-none"
+          className="h-6 w-full rounded-[4px] border border-brand bg-canvas px-1.5 font-mono text-xs outline-none"
         />
       );
     }
@@ -218,7 +238,7 @@ export function GridView({
             e.stopPropagation();
             onOpenSurfaceRef(surfaceRef.raw);
           }}
-          className="inline-flex max-w-full items-center gap-1 rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border hover:brightness-110 cursor-pointer"
+          className="inline-flex max-w-full cursor-pointer items-center gap-1 rounded-[6px] bg-brand-subtle px-2 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border hover:brightness-110"
         >
           {surfaceRef.surface === "blob" ? (
             <Archive className="h-3 w-3 shrink-0" />
@@ -232,16 +252,17 @@ export function GridView({
 
     if (presets && presets.length > 0 && val !== null && val !== undefined) {
       return (
-        <span
+        <Badge
+          variant="brand"
           onDoubleClick={() =>
             canEdit &&
             !col.is_generated &&
             setEditing({ rowKey, col: col.name, value: formatCellForInput(val, col) })
           }
-          className="inline-flex rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border"
+          className="cursor-pointer font-mono"
         >
           {String(val)}
-        </span>
+        </Badge>
       );
     }
 
@@ -263,9 +284,11 @@ export function GridView({
           setEditing({ rowKey, col: col.name, value: formatCellForInput(val, col) });
         }}
         title={rendered}
-        className={`truncate font-mono text-xs ${
-          val === null || val === undefined ? "text-fg-muted italic" : "text-fg"
-        } ${canEdit && !col.is_generated ? "cursor-text" : ""}`}
+        className={cn(
+          "truncate font-mono text-xs",
+          val === null || val === undefined ? "italic text-fg-muted" : "text-fg",
+          canEdit && !col.is_generated && "cursor-text",
+        )}
       >
         {rendered}
       </div>
@@ -277,16 +300,18 @@ export function GridView({
       <table className="border-collapse text-xs" style={{ width: Math.max(totalWidth, 640) }}>
         <thead>
           <tr className="sticky top-0 z-10 border-b border-line bg-surface">
-            <th className="w-9 border-r border-line-subtle px-2 py-2"></th>
-            <th className="w-9 border-r border-line-subtle px-2 py-2"></th>
+            <th className="w-9 border-r border-line-subtle px-2 py-2" />
+            <th className="w-9 border-r border-line-subtle px-2 py-2" />
             {visibleCols.map((col) => (
               <th
                 key={col.name}
                 style={{ width: widthOf(col) }}
-                className="relative border-r border-line-subtle px-2.5 py-2 text-left select-none"
+                className="relative select-none border-r border-line-subtle px-2.5 py-2 text-left"
               >
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate font-mono text-[11px] font-semibold text-fg">{col.name}</span>
+                  <span className="truncate font-mono text-[11px] font-semibold text-fg">
+                    {col.name}
+                  </span>
                   <span className="truncate font-mono text-[10px] font-normal text-fg-muted">
                     {col.is_primary_key ? "PK" : col.pg_type}
                   </span>
@@ -325,16 +350,16 @@ export function GridView({
                         else next.add(item.groupKey);
                         setCollapsedGroups(next);
                       }}
-                      className="inline-flex items-center gap-2 cursor-pointer"
+                      className="inline-flex cursor-pointer items-center gap-2"
                     >
                       {collapsed ? (
                         <ChevronRight className="h-3.5 w-3.5 text-fg-muted" />
                       ) : (
                         <ChevronDown className="h-3.5 w-3.5 text-fg-muted" />
                       )}
-                      <span className="rounded bg-brand-subtle px-1.5 py-0.5 font-mono text-[11px] text-brand-fg">
+                      <Badge variant="brand" className="font-mono">
                         {item.label}
-                      </span>
+                      </Badge>
                       <span className="font-mono text-[11px] text-fg-muted">{item.count} rows</span>
                       {Object.entries(item.aggs).map(([k, v]) => (
                         <span key={k} className="font-mono text-[11px] text-fg-secondary">
@@ -351,26 +376,26 @@ export function GridView({
               <tr
                 key={item.rowKey}
                 style={{ height: rowH }}
-                className={`border-b border-line-subtle ${
-                  selectedKeys.has(item.rowKey) ? "bg-selected" : "hover:bg-hover"
-                }`}
+                className={cn(
+                  "border-b border-line-subtle",
+                  selectedKeys.has(item.rowKey) ? "bg-selected" : "hover:bg-hover",
+                )}
               >
                 <td className="w-9 border-r border-line-subtle px-2.5 py-1 align-middle">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={selectedKeys.has(item.rowKey)}
-                    onChange={() => onToggleSelect(item.rowKey)}
+                    onCheckedChange={() => onToggleSelect(item.rowKey)}
                   />
                 </td>
                 <td className="w-9 border-r border-line-subtle px-1.5 py-1 align-middle">
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
                     onClick={() => onOpenDrawer(item.row)}
                     title="Open record drawer"
-                    className="inline-flex h-6 w-6 items-center justify-center rounded text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                   >
-                    <Maximize2 className="h-3.5 w-3.5" />
-                  </button>
+                    <Maximize2 />
+                  </Button>
                 </td>
                 {visibleCols.map((col) => {
                   const w = widthOf(col);
@@ -404,20 +429,29 @@ export function GridView({
               const aggVal = fn ? aggregateResults[`${col.name}:${fn}`] : undefined;
               return (
                 <td key={col.name} className="border-r border-line-subtle px-2 py-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <select
-                      aria-label={`Aggregate ${col.name}`}
-                      value={fn}
-                      onChange={(e) => onChangeAggregation(col.name, e.target.value as AggregateFn | "")}
-                      className="h-5 rounded bg-transparent font-mono text-[10px] text-fg-muted outline-none hover:bg-hover"
+                  <div className="flex items-center justify-between gap-1.5">
+                    <Select
+                      value={fn || NONE}
+                      onValueChange={(v) =>
+                        onChangeAggregation(col.name, v === NONE ? "" : (v as AggregateFn))
+                      }
                     >
-                      <option value="">None</option>
-                      {AGG_FNS.map((f) => (
-                        <option key={f} value={f}>
-                          {f}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger
+                        uiSize="xs"
+                        aria-label={`Aggregate ${col.name}`}
+                        className="w-auto min-w-[72px] border-transparent bg-transparent px-1.5 font-mono text-[10px] text-fg-muted hover:border-line hover:bg-hover"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NONE}>None</SelectItem>
+                        {AGG_FNS.map((f) => (
+                          <SelectItem key={f} value={f} className="font-mono">
+                            {f}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                     {fn && (
                       <span className="truncate font-mono text-[11px] font-semibold text-fg">
                         {aggVal === null || aggVal === undefined ? "—" : String(aggVal)}

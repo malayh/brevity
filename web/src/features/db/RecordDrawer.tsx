@@ -1,10 +1,31 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, FileCode, Link as LinkIcon, Save, Trash2, X } from "lucide-react";
-import type { ColumnSchema, ForeignKeySchema, SchemaCatalog, TableSchema } from "../../lib/api";
-import { useToast } from "../../lib/toast";
+import { Archive, FileCode, Link as LinkIcon, Save, Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Textarea } from "@/components/ui/textarea";
+import type { ColumnSchema, ForeignKeySchema, SchemaCatalog, TableSchema } from "@/lib/api";
+import { useToast } from "@/lib/toast";
 import { deleteRowByPkApi, insertRowsApi, patchRowByPkApi, queryTableApi } from "./api";
 import { parseSurfaceRef } from "./CrossSurfaceModal";
+
+const NONE = "__none__";
 
 export function coerceColumnValue(raw: string, col: ColumnSchema): unknown {
   if (raw === "") {
@@ -156,27 +177,19 @@ export function RecordDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/55" onClick={onClose}>
-      <aside
-        className="flex h-full w-full max-w-lg flex-col border-l border-line bg-surface shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-line-subtle px-4 py-3">
-          <div className="min-w-0">
-            <b className="text-sm">{isNew ? `New ${table.name} row` : `${table.name} record`}</b>
-            {!canEdit && (
-              <div className="text-[11px] text-[var(--brv-warn)]">
-                Read-only: table has no primary key
-              </div>
-            )}
-          </div>
-          <button type="button" onClick={onClose} className="text-fg-muted hover:text-fg cursor-pointer">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Sheet open onOpenChange={(open) => !open && onClose()}>
+      <SheetContent side="right">
+        <SheetHeader>
+          <SheetTitle>{isNew ? `New ${table.name} row` : `${table.name} record`}</SheetTitle>
+          {!canEdit && (
+            <SheetDescription className="text-warn">
+              Read-only: table has no primary key
+            </SheetDescription>
+          )}
+        </SheetHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs">
+          <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto p-4 text-xs">
             {table.columns.map((col) => {
               const val = draft[col.name] ?? "";
               const fk = fkByColumn.get(col.name);
@@ -185,14 +198,14 @@ export function RecordDrawer({
               const readOnly = !canEdit || col.is_generated || col.pg_type.startsWith("vector");
 
               return (
-                <div key={col.name} className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-medium">
-                      <span className="font-mono">{col.name}</span>
+                <div key={col.name} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="font-mono">
+                      {col.name}
                       {!col.nullable && !col.has_default && !col.is_generated && (
-                        <span className="ml-1 text-[var(--brv-error)]">*</span>
+                        <span className="ml-1 text-error">*</span>
                       )}
-                    </label>
+                    </Label>
                     <span className="font-mono text-[10px] text-fg-muted">
                       {col.is_primary_key ? "PK · " : ""}
                       {fk ? `FK → ${fk.ref_table} · ` : ""}
@@ -201,7 +214,7 @@ export function RecordDrawer({
                   </div>
 
                   {col.pg_type.startsWith("vector") ? (
-                    <div className="flex items-center justify-between rounded-md border border-line-subtle bg-raised px-2.5 py-1.5 font-mono text-[11px] text-fg-muted">
+                    <div className="flex items-center justify-between rounded-[6px] border border-line-subtle bg-raised px-2.5 py-1.5 font-mono text-[11px] text-fg-muted">
                       <span>{val ? `${col.pg_type} (set)` : "NULL"}</span>
                     </div>
                   ) : fk ? (
@@ -214,47 +227,60 @@ export function RecordDrawer({
                       onChange={(next) => setDraft((p) => ({ ...p, [col.name]: next }))}
                     />
                   ) : presets && presets.length > 0 ? (
-                    <select
+                    <Select
                       disabled={readOnly}
-                      value={val}
-                      onChange={(e) => setDraft((p) => ({ ...p, [col.name]: e.target.value }))}
-                      className="h-8 rounded-md border border-line bg-raised px-2 font-mono outline-none focus:border-brand-border disabled:opacity-60"
+                      value={val || NONE}
+                      onValueChange={(v) => setDraft((p) => ({ ...p, [col.name]: v === NONE ? "" : v }))}
                     >
-                      {col.nullable && <option value="">NULL</option>}
-                      {!col.nullable && val === "" && <option value="">Select...</option>}
-                      {presets.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
+                      <SelectTrigger uiSize="default" className="font-mono">
+                        <SelectValue placeholder={col.nullable ? "NULL" : "Select..."} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(col.nullable || val === "") && (
+                          <SelectItem value={NONE}>{col.nullable ? "NULL" : "Select..."}</SelectItem>
+                        )}
+                        {presets.map((opt) => (
+                          <SelectItem key={opt} value={opt} className="font-mono">
+                            {opt}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   ) : /^bool/i.test(col.pg_type) ? (
-                    <select
+                    <Select
                       disabled={readOnly}
-                      value={val}
-                      onChange={(e) => setDraft((p) => ({ ...p, [col.name]: e.target.value }))}
-                      className="h-8 rounded-md border border-line bg-raised px-2 font-mono disabled:opacity-60"
+                      value={val || NONE}
+                      onValueChange={(v) => setDraft((p) => ({ ...p, [col.name]: v === NONE ? "" : v }))}
                     >
-                      {col.nullable && <option value="">NULL</option>}
-                      <option value="true">true</option>
-                      <option value="false">false</option>
-                    </select>
+                      <SelectTrigger uiSize="default" className="font-mono">
+                        <SelectValue placeholder="NULL" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {col.nullable && <SelectItem value={NONE}>NULL</SelectItem>}
+                        <SelectItem value="true" className="font-mono">
+                          true
+                        </SelectItem>
+                        <SelectItem value="false" className="font-mono">
+                          false
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   ) : /json/i.test(col.pg_type) ? (
-                    <textarea
+                    <Textarea
                       disabled={readOnly}
                       value={val}
                       onChange={(e) => setDraft((p) => ({ ...p, [col.name]: e.target.value }))}
                       placeholder='{"key": "value"}'
-                      className="min-h-24 rounded-md border border-line bg-editor p-2 font-mono text-[11.5px] outline-none focus:border-brand-border disabled:opacity-60"
+                      className="min-h-24 bg-editor font-mono text-[11.5px]"
                     />
                   ) : (
-                    <input
+                    <Input
                       disabled={readOnly}
                       type={col.pg_type === "date" ? "date" : "text"}
                       value={val}
                       onChange={(e) => setDraft((p) => ({ ...p, [col.name]: e.target.value }))}
                       placeholder={col.has_default ? "Default generated" : col.nullable ? "NULL" : ""}
-                      className="h-8 rounded-md border border-line bg-raised px-2.5 font-mono outline-none focus:border-brand-border disabled:opacity-60"
+                      className="font-mono text-xs"
                     />
                   )}
 
@@ -262,7 +288,7 @@ export function RecordDrawer({
                     <button
                       type="button"
                       onClick={() => onOpenSurfaceRef(surfaceRef.raw)}
-                      className="inline-flex w-fit items-center gap-1 rounded bg-brand-subtle px-2 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border hover:brightness-110 cursor-pointer"
+                      className="inline-flex w-fit cursor-pointer items-center gap-1 rounded-[6px] bg-brand-subtle px-2 py-0.5 font-mono text-[11px] text-brand-fg ring-1 ring-inset ring-brand-border hover:brightness-110"
                     >
                       {surfaceRef.surface === "blob" ? (
                         <Archive className="h-3 w-3" />
@@ -296,43 +322,35 @@ export function RecordDrawer({
             )}
           </div>
 
-          <div className="flex items-center justify-between border-t border-line-subtle px-4 py-3">
+          <SheetFooter>
             <div>
               {!isNew && canEdit && (
-                <button
-                  type="button"
+                <Button
+                  variant="destructive"
+                  size="default"
                   disabled={saving}
                   onClick={() => void handleDelete()}
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-[var(--brv-error)] px-3 text-xs font-medium text-white disabled:opacity-50 cursor-pointer"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
+                  <Trash2 />
                   Delete
-                </button>
+                </Button>
               )}
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="h-8 rounded-md border border-line bg-raised px-3 text-xs cursor-pointer"
-              >
+              <Button variant="secondary" size="default" onClick={onClose}>
                 Close
-              </button>
+              </Button>
               {canEdit && (
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-brand px-3 text-xs font-medium text-fg-on-brand hover:bg-brand-hover disabled:opacity-50 cursor-pointer"
-                >
-                  <Save className="h-3.5 w-3.5" />
+                <Button type="submit" variant="default" size="default" disabled={saving}>
+                  <Save />
                   {saving ? "Saving..." : isNew ? "Create row" : "Save record"}
-                </button>
+                </Button>
               )}
             </div>
-          </div>
+          </SheetFooter>
         </form>
-      </aside>
-    </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -368,25 +386,31 @@ function FkPicker({
   };
 
   return (
-    <select
+    <Select
       disabled={disabled}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      className="h-8 rounded-md border border-line bg-raised px-2 font-mono text-xs outline-none focus:border-brand-border disabled:opacity-60"
+      value={value || NONE}
+      onValueChange={(v) => onChange(v === NONE ? "" : v)}
     >
-      <option value="">Select {fk.ref_table}...</option>
-      {value && !rows.some((r) => String(r[refCol] ?? "") === value) && (
-        <option value={value}>{value}</option>
-      )}
-      {rows.map((r) => {
-        const key = String(r[refCol] ?? "");
-        return (
-          <option key={key} value={key}>
-            {labelFor(r)}
-          </option>
-        );
-      })}
-    </select>
+      <SelectTrigger uiSize="default" className="font-mono text-xs">
+        <SelectValue placeholder={`Select ${fk.ref_table}...`} />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>Select {fk.ref_table}...</SelectItem>
+        {value && !rows.some((r) => String(r[refCol] ?? "") === value) && (
+          <SelectItem value={value} className="font-mono">
+            {value}
+          </SelectItem>
+        )}
+        {rows.map((r) => {
+          const key = String(r[refCol] ?? "");
+          return (
+            <SelectItem key={key} value={key} className="font-mono">
+              {labelFor(r)}
+            </SelectItem>
+          );
+        })}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -418,7 +442,7 @@ function InboundFkSection({
     .slice(0, 3);
 
   return (
-    <div className="rounded-md border border-line-subtle bg-raised p-2.5">
+    <div className="rounded-[6px] border border-line-subtle bg-raised p-2.5">
       <div className="mb-1.5 flex items-center justify-between font-mono text-[11px]">
         <span className="font-semibold">{childTable.name}</span>
         <span className="text-fg-muted">{q.data?.total ?? rows.length} rows</span>
