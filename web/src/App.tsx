@@ -5,6 +5,7 @@ import { listAppsApi } from "./lib/api";
 import { useAuth } from "./lib/auth";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
+import { FilesPage } from "./features/files/FilesPage";
 
 function RequireTenantUser({ children }: { children: React.ReactNode }) {
   const { token, me, isLoading } = useAuth();
@@ -116,7 +117,7 @@ export function App() {
           element={
             <RequireTenantUser>
               <AppShell>
-                <SurfacePlaceholder title="Filesystem Explorer" />
+                <FilesPage />
               </AppShell>
             </RequireTenantUser>
           }
