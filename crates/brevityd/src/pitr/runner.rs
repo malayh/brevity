@@ -148,24 +148,44 @@ async fn execute_pitr(state: &AppState, spec: &PitrJobSpec) -> Result<(), Brevit
         &abs_lock,
     )?;
 
+    flush_wal_archive(&state.admin_pool).await;
+
     let db_name = spec.tenant_uid.pg_db_name();
     let target_str = spec
         .target_time
         .format("%Y-%m-%d %H:%M:%S%.6f+00")
         .to_string();
-    let restore_out = AsyncCommand::new(&state.config.pgbackrest_bin)
-        .arg(format!("--config={}", abs_conf.display()))
-        .arg(format!("--stanza={}", state.config.pgbackrest_stanza))
-        .arg("--type=time")
-        .arg(format!("--target={target_str}"))
-        .arg("--target-action=promote")
-        .arg("--process-max=4")
-        .arg(format!("--db-include={db_name}"))
-        .arg(format!("--pg1-path={}", abs_pgdata.display()))
-        .arg("restore")
+    let run_restore = |include_db: bool| {
+        let mut cmd = AsyncCommand::new(&state.config.pgbackrest_bin);
+        cmd.arg(format!("--config={}", abs_conf.display()))
+            .arg(format!("--stanza={}", state.config.pgbackrest_stanza))
+            .arg("--type=time")
+            .arg(format!("--target={target_str}"))
+            .arg("--target-action=promote")
+            .arg("--process-max=4");
+        if include_db {
+            cmd.arg(format!("--db-include={db_name}"));
+        } else {
+            cmd.arg("--delta");
+        }
+        cmd.arg(format!("--pg1-path={}", abs_pgdata.display()))
+            .arg("restore");
+        cmd
+    };
+
+    let mut restore_out = run_restore(true)
         .output()
         .await
         .map_err(|e| BrevityError::Internal(format!("spawn pgbackrest restore failed: {e}")))?;
+    if !restore_out.status.success() {
+        let stderr = String::from_utf8_lossy(&restore_out.stderr);
+        let stdout = String::from_utf8_lossy(&restore_out.stdout);
+        if stderr.contains("[080]") || stdout.contains("[080]") {
+            restore_out = run_restore(false).output().await.map_err(|e| {
+                BrevityError::Internal(format!("spawn pgbackrest restore retry failed: {e}"))
+            })?;
+        }
+    }
     if !restore_out.status.success() {
         return Err(BrevityError::Internal(format!(
             "pgbackrest restore failed: {}{}",
@@ -482,6 +502,31 @@ pub fn parse_pg_dsn(dsn: &str) -> Result<(String, u16, String, String), BrevityE
     };
     let pass = parsed.password().unwrap_or("").to_owned();
     Ok((host, port, user, pass))
+}
+
+async fn flush_wal_archive(admin_pool: &sqlx::PgPool) {
+    let before: i64 = sqlx::query_scalar("SELECT archived_count FROM pg_stat_archiver")
+        .fetch_one(admin_pool)
+        .await
+        .unwrap_or(0);
+    if sqlx::query("SELECT pg_switch_wal()")
+        .execute(admin_pool)
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        let current: i64 = sqlx::query_scalar("SELECT archived_count FROM pg_stat_archiver")
+            .fetch_one(admin_pool)
+            .await
+            .unwrap_or(before);
+        if current > before {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 }
 
 async fn run_pg_cmd(bin: &Path, password: &str, args: &[&str]) -> Result<(), BrevityError> {

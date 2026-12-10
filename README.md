@@ -1,0 +1,53 @@
+# Brevity
+
+Brevity is a multi-tenant, multi-user, multi-agent System of Records.
+
+Define an application in one `.brevity` file. Brevity provisions three isolated storage primitives for that application:
+
+1. **Structured DB:** PostgreSQL 16 with `pgvector`, `pg_trgm`, `pgcrypto`, full-text search, and `JSONB`. Evolve schemas with tracked SQL migrations and protect data with continuous WAL archiving and point-in-time recovery (PITR).
+2. **Blob Storage:** S3-backed object buckets exposed through an HTTP streaming API and a path-style S3 SigV4 gateway.
+3. **POSIX Filesystem:** A tenant-rooted directory tree (`/<tenant>/<app>`) mountable inside Linux agent containers with `brevity mount` (FUSE over gRPC) or accessible through an HTTP fallback and `brevity fs`.
+
+Brevity owns storage, tenancy isolation, capability tokens, migrations, and audit logs. Agents run outside Brevity and interact through HTTP, CLI, Postgres drivers, S3 SDKs, or mounted local files.
+
+## Architecture
+
+| Service | Default Port | Purpose |
+|---|---|---|
+| HTTP Control & Data API | `8080` | Auth, tenants, tokens, `.brevity` apply, Auto-CRUD REST, SQL, HTTP Blob, HTTP FS, PITR, audit |
+| TLS Postgres Wire Proxy | `5433` | Direct `psql` / `psycopg` / `pgx` / `sqlx` connections using capability tokens |
+| S3 SigV4 Gateway | `9001` | Path-style S3 endpoint for `aws` CLI, `boto3`, and `aws-sdk-s3` |
+| gRPC `FsService` | `50051` | POSIX filesystem transport for `brevity mount` |
+
+## Quickstart (Docker Compose)
+
+Start the full server stack (`minio`, `minio-init`, `postgres`, and `brevityd`):
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+curl -sf http://127.0.0.1:8080/healthz
+```
+
+Expected health response:
+
+```json
+{"db":"ok","s3":"ok","fs":"ok"}
+```
+
+Run the example agent container to verify every storage surface from inside a container:
+
+```bash
+docker compose --profile demo run --rm agent
+```
+
+The demo container runs [example/agent/run_demo.sh](example/agent/run_demo.sh) against [example/crm.brevity](example/crm.brevity). It creates a tenant, mints a capability token, applies the CRM manifest, and tests Auto-CRUD REST, raw SQL, TLS `psql`, HTTP Blob, presigned URLs, Python `boto3` S3, HTTP FS, Linux FUSE `brevity mount` with `git commit`, and the audit log.
+
+## Documentation
+
+- [Quickstart Guide](docs/quickstart.md) — start Brevity, install the CLI, apply your first app, and connect an agent container.
+- [Manifest Reference](docs/manifest.md) — `.brevity` v1 TOML schema, `sql_file`, checksum drift rules, and migrations.
+- [Auth and Tenancy](docs/auth-and-tenancy.md) — root keys, user JWTs, capability tokens, scopes, and isolation boundaries.
+- [API Reference](docs/api-reference.md) — HTTP endpoints, REST filter grammar, SQL GUCs, TLS PG proxy, S3 gateway, FS APIs, and PITR.
+- [CLI and FUSE Mount](docs/cli-and-mount.md) — full `brevity` command reference, container FUSE configuration, and non-FUSE fallback.
+- [Operations and PITR](docs/operations-and-pitr.md) — environment variables, TLS certificates, `pgBackRest` backups, and PITR runbook.

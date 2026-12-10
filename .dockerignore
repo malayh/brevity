@@ -1,0 +1,8 @@
+target/
+.git/
+.local/
+.env
+docs/
+design/
+AGENTS.md
+README.md

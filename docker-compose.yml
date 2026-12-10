@@ -1,0 +1,118 @@
+services:
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9009
+    environment:
+      MINIO_ROOT_USER: ${BREVITY_S3_ACCESS_KEY:-brevity}
+      MINIO_ROOT_PASSWORD: ${BREVITY_S3_SECRET_KEY:-brevitysecret}
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9009:9009"
+    volumes:
+      - brevity_minio:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  minio-init:
+    image: minio/minio:latest
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - "mc alias set local http://minio:9000 ${BREVITY_S3_ACCESS_KEY:-brevity} ${BREVITY_S3_SECRET_KEY:-brevitysecret} && mc mb --ignore-existing local/${BREVITY_S3_BUCKET:-brevity-local}"
+
+  postgres:
+    build: ./deploy/postgres
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_USER: brevity
+      POSTGRES_PASSWORD: brevity
+      POSTGRES_DB: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - brevity_pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U brevity -d brevity_control"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+
+  brevityd:
+    build:
+      context: .
+      dockerfile: deploy/brevityd/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio-init:
+        condition: service_completed_successfully
+    environment:
+      BREVITY_BIND_ADDR: 0.0.0.0:8080
+      BREVITY_PGPROXY_BIND_ADDR: 0.0.0.0:5433
+      BREVITY_S3_GATEWAY_BIND_ADDR: 0.0.0.0:9001
+      BREVITY_FS_GRPC_BIND_ADDR: 0.0.0.0:50051
+      BREVITY_DATABASE_URL: postgres://brevity:brevity@postgres:5432/brevity_control
+      BREVITY_PG_ADMIN_URL: postgres://brevity:brevity@postgres:5432/postgres
+      BREVITY_S3_ENDPOINT: http://minio:9000
+      BREVITY_S3_BUCKET: ${BREVITY_S3_BUCKET:-brevity-local}
+      BREVITY_S3_ACCESS_KEY: ${BREVITY_S3_ACCESS_KEY:-brevity}
+      BREVITY_S3_SECRET_KEY: ${BREVITY_S3_SECRET_KEY:-brevitysecret}
+      BREVITY_S3_REGION: ${BREVITY_S3_REGION:-us-east-1}
+      BREVITY_FS_ROOT: /var/lib/brevity/fs
+      BREVITY_RECOVERY_DIR: /var/lib/brevity/recovery
+      BREVITY_PGBACKREST_STANZA: ${BREVITY_PGBACKREST_STANZA:-brevity}
+      BREVITY_PGBACKREST_BIN: pgbackrest
+      BREVITY_PG_BIN_DIR: /usr/lib/postgresql/16/bin
+      BREVITY_ROOT_KEY: ${BREVITY_ROOT_KEY:-dev-root-key-change-me}
+      BREVITY_MASTER_KEY: ${BREVITY_MASTER_KEY:-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f}
+      RUST_LOG: ${RUST_LOG:-brevityd=info,tower_http=info}
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:5433:5433"
+      - "127.0.0.1:9001:9001"
+      - "127.0.0.1:50051:50051"
+    volumes:
+      - brevity_fs:/var/lib/brevity/fs
+      - brevity_recovery:/var/lib/brevity/recovery
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz | grep -q '\"fs\":\"ok\"'"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  agent:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: example/agent/Dockerfile
+    depends_on:
+      brevityd:
+        condition: service_healthy
+    environment:
+      BREVITY_URL: http://brevityd:8080
+      BREVITY_GRPC_URL: http://brevityd:50051
+      BREVITY_S3_URL: http://brevityd:9001
+      BREVITY_PG_HOST: brevityd
+      BREVITY_PG_PORT: "5433"
+      BREVITY_ROOT_KEY: ${BREVITY_ROOT_KEY:-dev-root-key-change-me}
+    devices:
+      - /dev/fuse:/dev/fuse
+    cap_add:
+      - SYS_ADMIN
+    security_opt:
+      - apparmor:unconfined
+
+volumes:
+  brevity_pgdata:
+  brevity_minio:
+  brevity_fs:
+  brevity_recovery:

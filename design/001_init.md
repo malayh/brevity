@@ -560,6 +560,38 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - `pitr/runner.rs` generates a per-job `pgbackrest.conf` from `brevityd` S3 config, passes `--db-include=t_<tenant_uid>` and `--process-max=4` so restores skip neighboring tenants' data files, binds the ephemeral Unix socket under `/tmp/brv_pitr_<short_id>` (staying within Linux's 107-byte `AF_UNIX` `sun_path` limit), and omits `max_connections` override so standby recovery matches the primary's `max_connections`.
   - App-scoped `promote` transfers restored table/sequence ownership to `u_<tid>_<app>_mig` alongside re-applying grants and `ALTER DEFAULT PRIVILEGES` so future `.brevity` migrations can alter restored tables.
 
+### Phase 6 — Full-Stack Docker Compose Deployment, Example Agent & Documentation · deps: P5 · ✅ DONE
+
+- **Deliverables:**
+  - `deploy/brevityd/Dockerfile`: multi-stage Rust build producing a slim Debian Bookworm image bundling `brevityd`, `postgresql-16` (`postgres`, `pg_dump`, `pg_restore`), `postgresql-16-pgvector`, and `pgbackrest` running as a non-root user so containerized `brevityd` executes PITR restores with zero host dependencies.
+  - Root `docker-compose.yml`: full self-hosted server stack (`postgres`, `minio`, `minio-init`, `brevityd`) with persistent volumes (`brevity_pgdata`, `brevity_minio`, `brevity_fs`, `brevity_recovery`), healthchecks, and published service ports (`8080` HTTP API, `5433` TLS PG proxy, `9001` S3 SigV4 gateway, `50051` gRPC `FsService`). Keeps `deploy/docker-compose.yml` for local backing-services development.
+  - `example/` runnable system:
+    - `example/crm.brevity`: self-contained sample CRM manifest (tables with `vector(1536)` + trigram index, buckets, dirs).
+    - `example/agent/Dockerfile`: agent container image bundling `brevity` CLI, `psql`, `curl`, `python3` (for S3/HTTP checks), `git`, and `fuse3`.
+    - `example/agent/run_demo.sh`: script running inside the agent container that creates a tenant, mints a capability token, runs `brevity apply /example/crm.brevity`, inserts and queries rows via REST + SQL + TLS PG proxy (`:5433`), uploads/downloads blobs via HTTP + S3 gateway (`:9001`), mounts the app filesystem via `brevity mount` (or exercises `brevity fs` if `/dev/fuse` is absent), writes/reads/commits files, and triggers + verifies a `pgBackRest` PITR recovery job.
+    - `example/docker-compose.yml` (or `profiles: ["demo"]` service in root `docker-compose.yml`) so users run one command (`docker compose --profile demo run --rm agent`) to test the entire system from inside an agent container.
+  - `README.md`: project overview, architecture summary, one-command `docker compose up -d` quickstart, running the `example/` agent container, and links to `docs/`.
+  - `docs/` reference documentation (written in ASD-STE100):
+    - `docs/quickstart.md`: Docker Compose start, CLI setup, first tenant, applying `example/crm.brevity`, and connecting an agent container.
+    - `docs/manifest.md`: `.brevity` v1 TOML specification, validation rules, `sql_file`, checksum drift, non-transactional migrations, orphan warnings.
+    - `docs/auth-and-tenancy.md`: root key, user JWTs, capability matrix, `app_scopes`, token revocation, isolation guarantees.
+    - `docs/api-reference.md`: HTTP Control Plane, Auto-CRUD REST grammar, parameterized SQL + actor GUCs, TLS PG wire proxy, HTTP Blob + presign, S3 SigV4 gateway, HTTP/gRPC FS, and PITR endpoints.
+    - `docs/cli-and-mount.md`: complete `brevity` CLI reference, Linux FUSE mount setup (`--device /dev/fuse --cap-add SYS_ADMIN` and sidecar `rslave` pattern), and non-FUSE fallback.
+    - `docs/operations-and-pitr.md`: environment variables, TLS cert configuration, `pgBackRest` backups, app-scoped vs tenant-scoped PITR runbook, and troubleshooting.
+- **Verify:**
+  - `docker compose up -d --build` starts `minio`, `minio-init`, `postgres`, and `brevityd`, and `curl -sf http://127.0.0.1:8080/healthz` returns `{"db":"ok","s3":"ok","fs":"ok"}`.
+  - `docker compose --profile demo run --rm agent` runs `example/agent/run_demo.sh` inside the test container and exits `0`, proving DB (REST, SQL, TLS PG `:5433`), Blob (HTTP + S3 `:9001`), Filesystem (FUSE mount + HTTP FS), and PITR work end-to-end against containerized `brevityd`.
+  - All documented endpoints, CLI flags, ports, and environment variables match the implementation.
+- **Checklist:**
+  - [x] `deploy/brevityd/Dockerfile` builds slim non-root image with Postgres 16 + `pgvector` + `pgBackRest`
+  - [x] Root `docker-compose.yml` starts full server stack cleanly with persistent volumes
+  - [x] `example/` directory (`crm.brevity`, `agent/Dockerfile`, `agent/run_demo.sh`) wired via `demo` profile
+  - [x] `README.md` and `docs/*.md` complete and verified against implementation
+  - [x] Containerized `agent` demo script passing end-to-end against containerized `brevityd`
+- **Implementation notes:**
+  - `deploy/brevityd/Dockerfile` uses `pgvector/pgvector:pg16` as its runtime base (with `pgbackrest`, `curl`, and `ca-certificates` added) running as non-root `brevity` (uid `10001`), keeping Postgres 16 binaries and `vector.so` aligned with the `postgres` service.
+  - `pitr/runner.rs` now calls `SELECT pg_switch_wal()` (polling `pg_stat_archiver.archived_count` up to 5s) before restore so recent writes archive immediately, and retries `pgbackrest restore --delta` without `--db-include` when `pgBackRest` returns `[080]` for newly created tenant databases that exist only in WAL after the latest base backup.
+
 ### Conventions (all phases)
 - Format and lint with `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`.
 - Unit tests live alongside source (`#[cfg(test)]`); integration tests live in `crates/<crate>/tests/p<N>_*.rs` and run against `deploy/docker-compose.yml`.

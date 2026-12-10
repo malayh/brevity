@@ -1,0 +1,47 @@
+version = 1
+
+[app]
+name = "crm"
+description = "Example CRM system of records"
+
+[[buckets]]
+name = "attachments"
+public_read = false
+
+[[buckets]]
+name = "exports"
+
+[[dirs]]
+path = "imports"
+
+[[dirs]]
+path = "reports/monthly"
+
+[[migrations]]
+id = "0001_init_contacts"
+up = """
+CREATE TABLE contacts (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email       TEXT NOT NULL UNIQUE,
+    full_name   TEXT NOT NULL,
+    notes       TEXT NOT NULL DEFAULT '',
+    embedding   vector(1536),
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX contacts_notes_trgm_idx ON contacts USING gin (notes gin_trgm_ops);
+"""
+down = "DROP TABLE IF EXISTS contacts;"
+
+[[migrations]]
+id = "0002_add_deals"
+up = """
+CREATE TABLE deals (
+    id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    contact_id  UUID NOT NULL REFERENCES contacts(id) ON DELETE CASCADE,
+    title       TEXT NOT NULL,
+    amount_usd  INT NOT NULL DEFAULT 0,
+    stage       TEXT NOT NULL DEFAULT 'lead',
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+"""
+down = "DROP TABLE IF EXISTS deals;"
