@@ -1,0 +1,83 @@
+use std::env;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use brevity_core::error::BrevityError;
+
+use crate::control::crypto::MasterKey;
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub bind_addr: String,
+    pub database_url: String,
+    pub pg_admin_url: String,
+    pub s3_endpoint: String,
+    pub s3_bucket: String,
+    pub s3_access_key: String,
+    pub s3_secret_key: String,
+    pub s3_region: String,
+    pub fs_root: PathBuf,
+    pub recovery_dir: PathBuf,
+    pub root_key: String,
+    pub master_key: MasterKey,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self, BrevityError> {
+        let master_hex = required_env("BREVITY_MASTER_KEY")?;
+        let master_key = MasterKey::from_hex(&master_hex)?;
+        let root_key = required_env("BREVITY_ROOT_KEY")?;
+        if root_key.is_empty() {
+            return Err(BrevityError::Validation(
+                "BREVITY_ROOT_KEY must not be empty".to_owned(),
+            ));
+        }
+
+        Ok(Self {
+            bind_addr: env::var("BREVITY_BIND_ADDR")
+                .unwrap_or_else(|_| "127.0.0.1:8080".to_owned()),
+            database_url: required_env("BREVITY_DATABASE_URL")?,
+            pg_admin_url: required_env("BREVITY_PG_ADMIN_URL")?,
+            s3_endpoint: required_env("BREVITY_S3_ENDPOINT")?,
+            s3_bucket: required_env("BREVITY_S3_BUCKET")?,
+            s3_access_key: required_env("BREVITY_S3_ACCESS_KEY")?,
+            s3_secret_key: required_env("BREVITY_S3_SECRET_KEY")?,
+            s3_region: env::var("BREVITY_S3_REGION").unwrap_or_else(|_| "us-east-1".to_owned()),
+            fs_root: PathBuf::from(
+                env::var("BREVITY_FS_ROOT").unwrap_or_else(|_| "./.local/fs".to_owned()),
+            ),
+            recovery_dir: PathBuf::from(
+                env::var("BREVITY_RECOVERY_DIR").unwrap_or_else(|_| "./.local/recovery".to_owned()),
+            ),
+            root_key,
+            master_key,
+        })
+    }
+
+    pub fn ensure_local_dirs(&self) -> Result<(), BrevityError> {
+        ensure_dir_0700(&self.fs_root)?;
+        ensure_dir_0700(&self.recovery_dir)?;
+        Ok(())
+    }
+}
+
+pub fn ensure_dir_0700(path: &Path) -> Result<(), BrevityError> {
+    fs::create_dir_all(path).map_err(|e| {
+        BrevityError::Internal(format!("failed to create dir {}: {e}", path.display()))
+    })?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).map_err(|e| {
+            BrevityError::Internal(format!(
+                "failed to set permissions on {}: {e}",
+                path.display()
+            ))
+        })?;
+    }
+    Ok(())
+}
+
+fn required_env(key: &str) -> Result<String, BrevityError> {
+    env::var(key).map_err(|_| BrevityError::Validation(format!("missing required env var {key}")))
+}

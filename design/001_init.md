@@ -402,7 +402,7 @@ Everything runs 100% locally with zero external cloud dependencies. `brevityd` l
 | Component | Local Backing | Address / Path | Notes |
 |---|---|---|---|
 | **PostgreSQL 16 + `pgvector`** | Docker Compose (`deploy/postgres/Dockerfile`) | `127.0.0.1:5432` | `deploy/postgres/init.sql` creates `brevity_control` DB; superuser `brevity`/`brevity` for local dev. |
-| **Blob Storage (MinIO)** | Docker Compose (`minio/minio`) | API `127.0.0.1:9000`, Console `127.0.0.1:9009` | Console moved off `:9001` so it never collides with `brevityd`'s S3 SigV4 gateway on `:9001`. One-shot `minio-init` (`minio/mc`) auto-creates bucket `brevity-local`. |
+| **Blob Storage (MinIO)** | Docker Compose (`minio/minio`) | API `127.0.0.1:9000`, Console `127.0.0.1:9009` | Console moved off `:9001` so it never collides with `brevityd`'s S3 SigV4 gateway on `:9001`. One-shot `minio-init` reuses `minio/minio:latest` (which bundles `mc`) to auto-create bucket `brevity-local`. |
 | **POSIX Filesystem Root** | Host directory (gitignored) | `./.local/fs` (`BREVITY_FS_ROOT`) | Created automatically by `brevityd` (`0700`); tenant/app trees live under `./.local/fs/<tenant_uid>/<app_slug>`. |
 | **PITR Scratch Dir** | Host directory (gitignored) | `./.local/recovery` (`BREVITY_RECOVERY_DIR`) | Ephemeral recovery `pgdata` dirs; cleaned up on job completion/failure. |
 | **Local FUSE Mounts (P4)** | Linux `/dev/fuse` on host or test container | `./.local/mnt/<name>` | Host Linux dev runs `brevity mount ./.local/mnt/crm` directly; containerized CI uses `--device /dev/fuse --cap-add SYS_ADMIN`. |
@@ -420,7 +420,7 @@ cargo run -p brevityd
 
 Work is executed one requested phase at a time; do not combine or execute phases concurrently. If implementation needs to cross a phase boundary, explain why and get user approval first.
 
-### Phase 0 — Workspace Foundation, Local Stack, Control Plane, Tenancy & Auth · deps: none · —
+### Phase 0 — Workspace Foundation, Local Stack, Control Plane, Tenancy & Auth · deps: none · ✅ DONE
 
 - **Deliverables:**
   - Cargo workspace root `Cargo.toml` with `crates/brevity-core`, `crates/brevityd`, `crates/brevity-cli`, plus `.gitignore` (ignoring `target/`, `.env`, `.local/`) and `.env.example` wired for local Postgres, MinIO, and `./.local/fs`.
@@ -436,13 +436,16 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - Integration test `crates/brevityd/tests/p0_control_plane.rs` against local compose proves: creating two tenants provisions two separate DBs (`t_<uid1>`, `t_<uid2>`) with `pgvector` active; minting a token scoped to Tenant 1 returns `403` against Tenant 2 endpoints; revoking a token immediately returns `401` (cache evicted); every mutation appears in `GET /v1/tenants/{t}/audit`.
   - `brevity tenant create acme && brevity token create --tenant acme --agent bot1 --apps '*' --caps db:read` succeeds end-to-end.
 - **Checklist:**
-  - [ ] Cargo workspace, `.gitignore`, `.env.example`, and `deploy/docker-compose.yml` (Postgres 16 + `pgvector`, MinIO + `minio-init`, local `./.local/fs` & `./.local/recovery`) boot cleanly
-  - [ ] `/healthz` verifies local DB, MinIO bucket, and FS root readiness
-  - [ ] `brevity-core` ID/slug/capability validators with unit tests (including 63-byte PG limit & reserved schema checks)
-  - [ ] `brevity_control` migrations + AES-256-GCM credential encryption
-  - [ ] Tenant DB + `pgvector`/`pg_trgm`/`pgcrypto` + wildcard PG role provisioning
-  - [ ] User auth, capability token mint/validate/cache/revoke, audit log API
-  - [ ] CLI control-plane commands & `p0_control_plane` integration suite passing
+  - [x] Cargo workspace, `.gitignore`, `.env.example`, and `deploy/docker-compose.yml` (Postgres 16 + `pgvector`, MinIO + `minio-init`, local `./.local/fs` & `./.local/recovery`) boot cleanly
+  - [x] `/healthz` verifies local DB, MinIO bucket, and FS root readiness
+  - [x] `brevity-core` ID/slug/capability validators with unit tests (including 63-byte PG limit & reserved schema checks)
+  - [x] `brevity_control` migrations + AES-256-GCM credential encryption
+  - [x] Tenant DB + `pgvector`/`pg_trgm`/`pgcrypto` + wildcard PG role provisioning
+  - [x] User auth, capability token mint/validate/cache/revoke, audit log API
+  - [x] CLI control-plane commands & `p0_control_plane` integration suite passing
+- **Implementation notes:**
+  - `minio-init` in `deploy/docker-compose.yml` runs `mc` from `minio/minio:latest` because `minio/mc:latest` returns Docker Hub pull access denied.
+  - `/healthz` verifies the MinIO bucket with a minimal SigV4 `HEAD` request in `brevityd::control::crypto`; `aws-sdk-s3` stays out of the workspace until Phase 3.
 
 ### Phase 1 — `.brevity` Manifest Engine & App Migration Runner · deps: P0 · —
 

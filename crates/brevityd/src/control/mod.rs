@@ -1,0 +1,211 @@
+pub mod audit;
+pub mod auth;
+pub mod crypto;
+pub mod tenants;
+pub mod tokens;
+
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use moka::future::Cache;
+use serde::Serialize;
+use sqlx::postgres::PgPoolOptions;
+use sqlx::PgPool;
+use tower_http::trace::TraceLayer;
+use uuid::Uuid;
+
+use brevity_core::error::BrevityError;
+
+use crate::config::Config;
+use crate::control::auth::CachedToken;
+use crate::control::crypto::sigv4_head_headers;
+
+#[derive(Clone)]
+pub struct AppState {
+    pub config: Config,
+    pub control_pool: PgPool,
+    pub admin_pool: PgPool,
+    pub http_client: reqwest::Client,
+    pub token_cache: Cache<[u8; 32], CachedToken>,
+}
+
+impl AppState {
+    pub async fn init(config: Config) -> Result<Self, BrevityError> {
+        config.ensure_local_dirs()?;
+
+        let control_pool = PgPoolOptions::new()
+            .max_connections(16)
+            .connect(&config.database_url)
+            .await
+            .map_err(|e| BrevityError::Internal(format!("control db connect failed: {e}")))?;
+
+        sqlx::migrate!("./migrations")
+            .run(&control_pool)
+            .await
+            .map_err(|e| BrevityError::Internal(format!("control db migrations failed: {e}")))?;
+
+        let admin_pool = PgPoolOptions::new()
+            .max_connections(4)
+            .connect(&config.pg_admin_url)
+            .await
+            .map_err(|e| BrevityError::Internal(format!("admin db connect failed: {e}")))?;
+
+        let http_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|e| BrevityError::Internal(format!("http client init failed: {e}")))?;
+
+        let token_cache = Cache::builder()
+            .max_capacity(10_000)
+            .time_to_live(Duration::from_secs(5))
+            .build();
+
+        Ok(Self {
+            config,
+            control_pool,
+            admin_pool,
+            http_client,
+            token_cache,
+        })
+    }
+}
+
+pub struct ApiError(pub BrevityError);
+
+impl From<BrevityError> for ApiError {
+    fn from(value: BrevityError) -> Self {
+        Self(value)
+    }
+}
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        let status =
+            StatusCode::from_u16(self.0.status_code()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        (status, Json(self.0.body())).into_response()
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct HealthResponse {
+    pub db: String,
+    pub s3: String,
+    pub fs: String,
+}
+
+pub fn build_router(state: AppState) -> Router {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/v1/bootstrap/admin", post(auth::bootstrap_admin))
+        .route("/v1/auth/login", post(auth::login))
+        .route(
+            "/v1/tenants",
+            post(tenants::create_tenant).get(tenants::list_tenants),
+        )
+        .route("/v1/tenants/{tenant}/users", post(tenants::add_tenant_user))
+        .route(
+            "/v1/tenants/{tenant}/tokens",
+            post(tokens::create_token).get(tokens::list_tokens),
+        )
+        .route(
+            "/v1/tenants/{tenant}/tokens/{id}",
+            delete(tokens::revoke_tenant_token),
+        )
+        .route("/v1/tokens/{id}", delete(tokens::revoke_token_by_id))
+        .route("/v1/tenants/{tenant}/audit", get(audit::list_audit))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {
+    let db_status = match sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.control_pool)
+        .await
+    {
+        Ok(_) => "ok".to_owned(),
+        Err(e) => format!("error: {e}"),
+    };
+
+    let s3_status = match check_s3_bucket(&state).await {
+        Ok(()) => "ok".to_owned(),
+        Err(e) => format!("error: {e}"),
+    };
+
+    let fs_status = match check_fs_writable(&state.config.fs_root)
+        .and_then(|()| check_fs_writable(&state.config.recovery_dir))
+    {
+        Ok(()) => "ok".to_owned(),
+        Err(e) => format!("error: {e}"),
+    };
+
+    let all_ok = db_status == "ok" && s3_status == "ok" && fs_status == "ok";
+    let status = if all_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+
+    (
+        status,
+        Json(HealthResponse {
+            db: db_status,
+            s3: s3_status,
+            fs: fs_status,
+        }),
+    )
+}
+
+async fn check_s3_bucket(state: &AppState) -> Result<(), String> {
+    let endpoint = state.config.s3_endpoint.trim_end_matches('/');
+    let url_str = format!("{}/{}", endpoint, state.config.s3_bucket);
+    let parsed = reqwest::Url::parse(&url_str).map_err(|e| e.to_string())?;
+    let host = match (parsed.host_str(), parsed.port()) {
+        (Some(h), Some(p)) => format!("{h}:{p}"),
+        (Some(h), None) => h.to_owned(),
+        _ => return Err("missing s3 host".to_owned()),
+    };
+    let canonical_uri = format!("/{}", state.config.s3_bucket);
+    let (amz_date, payload_hash, auth) = sigv4_head_headers(
+        &host,
+        &canonical_uri,
+        &state.config.s3_access_key,
+        &state.config.s3_secret_key,
+        &state.config.s3_region,
+        Utc::now(),
+    )
+    .map_err(|e| e.to_string())?;
+
+    let resp = state
+        .http_client
+        .head(parsed)
+        .header("host", host)
+        .header("x-amz-date", amz_date)
+        .header("x-amz-content-sha256", payload_hash)
+        .header("authorization", auth)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if resp.status().is_success() {
+        Ok(())
+    } else {
+        Err(format!("s3 head returned {}", resp.status()))
+    }
+}
+
+fn check_fs_writable(dir: &Path) -> Result<(), String> {
+    if !dir.is_dir() {
+        return Err(format!("{} is not a directory", dir.display()));
+    }
+    let probe = dir.join(format!(".healthz_{}", Uuid::new_v4()));
+    fs::write(&probe, b"ok").map_err(|e| format!("write {}: {e}", dir.display()))?;
+    let _ = fs::remove_file(&probe);
+    Ok(())
+}
