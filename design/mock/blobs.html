@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blobs · acme / crm · Brevity</title>
+<link rel="icon" href="assets/brevity-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+<script src="components.js"></script>
+<script src="kit/story.js"></script>
+<script src="kit/blobs.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="scrim" id="scrim"></div>
+  <div class="app-main">
+    <header class="mobile-topbar">
+      <button type="button" class="btn btn--ghost btn--icon btn--sm" data-nav-open aria-label="Open navigation"><i data-lucide="menu"></i></button>
+      <img src="assets/brevity-icon.svg" alt="" style="height:20px">
+      <span style="font-weight:600">acme / crm · Blobs</span>
+    </header>
+    <header class="workspace-head">
+      <div class="workspace-head__left">
+        <span class="workspace-head__title"><i data-lucide="archive" style="color:var(--color-brand-fg)"></i>Blob Storage</span>
+        <nav class="breadcrumbs" id="blob-crumbs" aria-label="Prefix path"></nav>
+        <span class="badge badge--info"><i data-lucide="lock"></i>Read-only preview</span>
+      </div>
+      <div class="workspace-head__actions">
+        <button type="button" class="btn btn--sm" id="btn-copy-s3"><i data-lucide="copy"></i>Copy S3 URI</button>
+        <button type="button" class="btn btn--primary btn--sm" id="btn-blob-upload"><i data-lucide="upload"></i>Upload object</button>
+      </div>
+    </header>
+    <div class="toolbar-row">
+      <div class="toolbar-group">
+        <div class="input-group input-group--sm" style="width:240px">
+          <i data-lucide="search"></i>
+          <input type="search" id="blob-search" placeholder="Filter by key prefix...">
+        </div>
+        <span class="muted" id="blob-count" style="font-size:var(--text-label)"></span>
+      </div>
+      <div class="toolbar-group">
+        <span class="muted" style="font-size:var(--text-caption)">State:</span>
+        <a class="btn btn--ghost btn--xs" href="?state=bucket-folders">Folders</a>
+        <a class="btn btn--ghost btn--xs" href="?state=preview-pdf">PDF preview</a>
+        <a class="btn btn--ghost btn--xs" href="?state=preview-text-ro">Read-only JSON</a>
+        <a class="btn btn--ghost btn--xs" href="?state=presign-modal">Presign URL</a>
+        <a class="btn btn--ghost btn--xs" href="?state=empty">Empty</a>
+      </div>
+    </div>
+    <div class="workspace-body">
+      <aside class="pane-tree" id="blob-buckets" aria-label="Buckets"></aside>
+      <section class="pane-center" id="blob-center"></section>
+      <aside class="pane-preview" id="blob-preview" aria-label="Blob preview"></aside>
+    </div>
+  </div>
+</div>
+<div id="modal-root"></div>
+</body>
+</html>

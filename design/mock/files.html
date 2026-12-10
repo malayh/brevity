@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Files · acme / crm · Brevity</title>
+<link rel="icon" href="assets/brevity-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+<script src="components.js"></script>
+<script src="kit/story.js"></script>
+<script src="kit/files.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="scrim" id="scrim"></div>
+  <div class="app-main">
+    <header class="mobile-topbar">
+      <button type="button" class="btn btn--ghost btn--icon btn--sm" data-nav-open aria-label="Open navigation"><i data-lucide="menu"></i></button>
+      <img src="assets/brevity-icon.svg" alt="" style="height:20px">
+      <span style="font-weight:600">acme / crm · Files</span>
+    </header>
+    <header class="workspace-head">
+      <div class="workspace-head__left">
+        <span class="workspace-head__title"><i data-lucide="folder-tree" style="color:var(--color-brand-fg)"></i>Files</span>
+        <nav class="breadcrumbs" id="fs-crumbs" aria-label="Directory path"></nav>
+        <span class="badge badge--info" title="Recent agent mutation from audit_log"><i data-lucide="bot"></i>agent:sales-bot · 2m ago</span>
+      </div>
+      <div class="workspace-head__actions">
+        <button type="button" class="btn btn--sm" id="btn-new-folder"><i data-lucide="folder-plus"></i>New folder</button>
+        <button type="button" class="btn btn--sm" id="btn-new-file"><i data-lucide="file-plus"></i>New file</button>
+        <button type="button" class="btn btn--primary btn--sm" id="btn-upload"><i data-lucide="upload"></i>Upload</button>
+      </div>
+    </header>
+    <div class="toolbar-row">
+      <div class="toolbar-group">
+        <div class="input-group input-group--sm" style="width:240px">
+          <i data-lucide="search"></i>
+          <input type="search" id="fs-search" placeholder="Filter files in folder...">
+        </div>
+        <span class="muted" id="fs-count" style="font-size:var(--text-label)"></span>
+      </div>
+      <div class="toolbar-group">
+        <span class="muted" style="font-size:var(--text-caption)">State:</span>
+        <a class="btn btn--ghost btn--xs" href="?state=tree-image">Image</a>
+        <a class="btn btn--ghost btn--xs" href="?state=editor-code">Code editor</a>
+        <a class="btn btn--ghost btn--xs" href="?state=editor-conflict">412 Conflict</a>
+        <a class="btn btn--ghost btn--xs" href="?state=preview-video">Video</a>
+        <a class="btn btn--ghost btn--xs" href="?state=preview-binary">Binary</a>
+        <a class="btn btn--ghost btn--xs" href="?state=empty">Empty</a>
+      </div>
+    </div>
+    <div class="workspace-body">
+      <aside class="pane-tree" id="fs-tree" aria-label="Directory tree"></aside>
+      <section class="pane-center" id="fs-center"></section>
+      <aside class="pane-preview" id="fs-preview" aria-label="File preview and editor"></aside>
+    </div>
+  </div>
+</div>
+<div id="modal-root"></div>
+</body>
+</html>

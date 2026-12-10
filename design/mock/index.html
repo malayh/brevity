@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brevity Tenant UI · Mocks</title>
+<link rel="icon" href="assets/brevity-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+<script src="components.js"></script>
+<style>
+  .hub { max-width: 1120px; margin: 0 auto; padding: 32px 24px 72px; display: flex; flex-direction: column; gap: 20px; }
+  .hub__head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .hub__head img { height: 26px; }
+  .hub__head h1 { font-size: var(--text-page); font-weight: 600; letter-spacing: var(--tracking-heading); flex: 1; }
+  .hub__lead { color: var(--color-fg-secondary); max-width: 78ch; }
+  .hub__lead code { background: var(--color-raised); padding: 1px 6px; border-radius: 4px; font-size: var(--text-label); }
+  .hub__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .hub__card { padding: 16px; border-radius: var(--radius-panel); background: var(--color-surface); border: 1px solid var(--color-line-subtle); display: flex; flex-direction: column; gap: 12px; }
+  .hub__card--wide { grid-column: 1 / -1; }
+  .hub__card h2 { display: flex; align-items: center; gap: 8px; font-size: var(--text-title); font-weight: 600; }
+  .hub__card h2 svg.lucide { width: 16px; height: 16px; color: var(--color-brand-fg); }
+  .state-list { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .state-list li { display: grid; grid-template-columns: 148px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 6px; background: var(--color-raised); font-size: var(--text-label); }
+  .state-list li > .secondary { min-width: 0; overflow-wrap: anywhere; }
+  .state-list li:hover { background: var(--color-hover); }
+  .state-list .widths { display: inline-flex; gap: 8px; font-family: var(--font-mono); font-size: 11px; }
+  .hub__meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .hub__meta-box { padding: 12px 14px; border-radius: var(--radius-panel); background: var(--color-surface); border: 1px solid var(--color-line-subtle); display: flex; flex-direction: column; gap: 4px; font-size: var(--text-label); }
+  @media (max-width: 860px) {
+    .hub__grid, .hub__meta { grid-template-columns: 1fr; }
+    .state-list li { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+<main class="hub">
+  <header class="hub__head">
+    <img class="logo-dark" src="assets/brevity-logo-on-dark.svg" alt="Brevity">
+    <img class="logo-light" src="assets/brevity-logo-on-light.svg" alt="Brevity">
+    <h1>Tenant UI · Interactive Mocks</h1>
+    <div class="segmented" role="group" aria-label="Theme">
+      <button type="button" class="segmented__item" data-theme-set="dark"><i data-lucide="moon"></i>Dark</button>
+      <button type="button" class="segmented__item" data-theme-set="light"><i data-lucide="sun"></i>Light</button>
+    </div>
+  </header>
+
+  <p class="hub__lead">
+    Zero-build visual contract for <a class="link" href="../002_ui.md">design/002_ui.md</a>.
+    Story: <b>Priya Nair</b> (<code>priya@acme.dev</code>) explores tenant <code>acme</code>, app <code>crm</code> (8 deals, 6 contacts, 2 buckets, 8 files).
+    Tokens in <code>tokens.css</code> port 1:1 to Tailwind v4 <code>@theme</code> in Phase 3.
+    Click any state name or a viewport width (<code>1600</code>, <code>1280</code>, <code>768</code>, <code>375</code>) to open in a sized window. Append <code>&amp;theme=light</code> to force light mode.
+    Canonical data lives in <a class="link" href="STORY.md">STORY.md</a>.
+  </p>
+
+  <section class="hub__meta">
+    <div class="hub__meta-box">
+      <b>Port &amp; Auth Model</b>
+      <span class="secondary">UI serves on <code>:6623</code> without Nginx; API on <code>:8080</code> with CORS. Tenant users only — no admin UI.</span>
+    </div>
+    <div class="hub__meta-box">
+      <b>FS vs Blob Rules</b>
+      <span class="secondary">Filesystem text files open in an editable VS Code-like Monaco editor with ETag conflict diff. Blobs are strictly read-only.</span>
+    </div>
+    <div class="hub__meta-box">
+      <b>Database Studio</b>
+      <span class="secondary">Read-only schema (<code>.brevity</code> truth) + NocoDB Grid, List, Kanban, Gallery, Calendar, Form, SQL Console, and ERD.</span>
+    </div>
+  </section>
+
+  <div class="hub__grid">
+    <section class="hub__card">
+      <h2><i data-lucide="log-in"></i>Login · <a class="link" href="login.html">login.html</a></h2>
+      <ul class="state-list" data-states="login"></ul>
+    </section>
+
+    <section class="hub__card">
+      <h2><i data-lucide="archive"></i>Blob Explorer · <a class="link" href="blobs.html">blobs.html</a></h2>
+      <ul class="state-list" data-states="blobs"></ul>
+    </section>
+
+    <section class="hub__card hub__card--wide">
+      <h2><i data-lucide="folder-tree"></i>Filesystem Explorer · <a class="link" href="files.html">files.html</a></h2>
+      <ul class="state-list" data-states="files"></ul>
+    </section>
+
+    <section class="hub__card hub__card--wide">
+      <h2><i data-lucide="database"></i>Database Studio · <a class="link" href="db.html">db.html</a></h2>
+      <ul class="state-list" data-states="db"></ul>
+    </section>
+  </div>
+</main>
+<script>
+  const STATES = {
+    login: [
+      ["default", "Tenant email + password sign in (no admin or root-key fields)"],
+      ["error", "Invalid credentials inline error state"],
+      ["root-admin-blocked", "Root admin with zero tenant memberships blocked from UI"],
+    ],
+    files: [
+      ["tree-image", "Directory tree + file list + docked SVG image preview with zoom/fit"],
+      ["editor-code", "VS Code-like Monaco editor open on scripts/sync_deals.py with Cmd+S"],
+      ["editor-conflict", "412 Precondition Failed conflict diff vs agent:sales-bot write"],
+      ["preview-video", "Streaming HTML5 video preview card with Range metadata"],
+      ["preview-binary", "Unsupported .parquet file metadata card + Download fallback"],
+      ["empty", "Empty directory state with upload and create prompts"],
+    ],
+    blobs: [
+      ["bucket-folders", "attachments bucket virtual folders (?delimiter=/) + PDF preview"],
+      ["preview-pdf", "Embedded PDF preview on contracts/2026/acme-msa.pdf"],
+      ["preview-text-ro", "exports/2026-12/pipeline_summary.json read-only immutable viewer"],
+      ["presign-modal", "Presigned share URL generator modal (GET/PUT + TTL)"],
+      ["empty", "Empty bucket state"],
+    ],
+    db: [
+      ["grid", "deals Grid view with inline edit, FK chips, fs:// link, and SUM/AVG footer"],
+      ["grid-grouped", "Grid grouped by stage with collapsible totals"],
+      ["grid-filter", "Nested AND/OR filter builder bar open"],
+      ["list", "Compact List view with stage & value chips"],
+      ["kanban", "Draggable Kanban board by stage with live lane counts & totals"],
+      ["gallery", "Visual Gallery cards with cover preview"],
+      ["calendar", "Month Calendar view mapped to close_date"],
+      ["form", "Configurable New deal intake Form inserting a live mock row"],
+      ["create-view", "Create View modal with 6-type picker, visibility, and dynamic view config"],
+      ["view-settings", "Configure existing view (rename, shared/personal, fields, duplicate, delete)"],
+      ["record-drawer", "Record Detail Drawer with JSONB, fs:// preview link, and linked contact"],
+      ["sql", "SQL Console with saved queries, $1 params, Results, and EXPLAIN plan"],
+      ["erd", "Read-only Schema ERD (deals -> contacts FK) + applied migrations timeline"],
+      ["empty", "Zero matching rows empty state"],
+    ],
+  };
+
+  const WIDTHS = [1600, 1280, 768, 375];
+  document.querySelectorAll("[data-states]").forEach((ul) => {
+    const page = ul.dataset.states;
+    ul.innerHTML = STATES[page]
+      .map(([state, desc]) => {
+        const href = `${page}.html?state=${state}`;
+        const links = WIDTHS.map((w) => `<a class="link" href="${href}" data-w="${w}">${w}</a>`).join("");
+        return `<li><a class="link mono" href="${href}">${state}</a><span class="secondary">${desc}</span><span class="widths">${links}</span></li>`;
+      })
+      .join("");
+  });
+
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-w]");
+    if (!a) return;
+    e.preventDefault();
+    const theme = document.documentElement.dataset.theme || "dark";
+    window.open(`${a.href}&theme=${theme}`, `brv_${a.dataset.w}`, `width=${a.dataset.w},height=900`);
+  });
+</script>
+</body>
+</html>

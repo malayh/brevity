@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Brevity</title>
+<link rel="icon" href="assets/brevity-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+<script src="components.js"></script>
+<style>
+  .auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px 16px; position: relative; }
+  .auth-top { position: fixed; top: 16px; right: 16px; display: flex; align-items: center; gap: 8px; }
+  .auth-card { width: 100%; max-width: 400px; padding: 26px; border-radius: 10px; background: var(--color-surface); border: 1px solid var(--color-line); box-shadow: var(--shadow-overlay); display: flex; flex-direction: column; gap: 18px; }
+  .auth-logo img { height: 26px; }
+  .auth-alert { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border-radius: var(--radius-control); font-size: var(--text-label); }
+  .auth-alert--error { background: var(--color-error-subtle); border: 1px solid var(--color-error-border); color: var(--color-error); }
+  .auth-alert--warn { background: var(--color-warn-subtle); border: 1px solid var(--color-warn-border); color: var(--color-warn); }
+  .auth-alert svg.lucide { width: 15px; height: 15px; flex: none; margin-top: 1px; }
+  .auth-foot { display: flex; justify-content: space-between; align-items: center; font-size: var(--text-caption); color: var(--color-fg-muted); border-top: 1px solid var(--color-line-subtle); padding-top: 12px; }
+</style>
+</head>
+<body>
+<div class="auth-top">
+  <a class="btn btn--ghost btn--sm" href="index.html"><i data-lucide="layout-grid"></i>Mock hub</a>
+  <div class="segmented" role="group" aria-label="Theme">
+    <button type="button" class="segmented__item" data-theme-set="dark"><i data-lucide="moon"></i>Dark</button>
+    <button type="button" class="segmented__item" data-theme-set="light"><i data-lucide="sun"></i>Light</button>
+  </div>
+</div>
+
+<main class="auth-page">
+  <section class="auth-card" id="auth-card"></section>
+</main>
+
+<script>
+  document.addEventListener("DOMContentLoaded", () => {
+    const state = BrevityMock.getState("default");
+    const host = document.getElementById("auth-card");
+
+    if (state === "root-admin-blocked") {
+      host.innerHTML = `
+        <div class="auth-logo">
+          <img class="logo-dark" src="assets/brevity-logo-on-dark.svg" alt="Brevity">
+          <img class="logo-light" src="assets/brevity-logo-on-light.svg" alt="Brevity">
+        </div>
+        <div>
+          <h1 style="font-size:var(--text-heading);font-weight:600">No tenant access</h1>
+          <p class="secondary" style="margin-top:4px">Signed in as <code class="mono">admin@brevity.local</code>.</p>
+        </div>
+        <div class="auth-alert auth-alert--warn">
+          <i data-lucide="shield-alert"></i>
+          <div>
+            <b>Admin accounts have no web UI.</b><br>
+            This interface serves tenant members only. Manage clusters with the <code>brevity</code> CLI, or add this account to a tenant membership to browse its apps.
+          </div>
+        </div>
+        <a class="btn btn--primary" href="login.html?state=default"><i data-lucide="log-out"></i>Sign in as a tenant user</a>
+      `;
+      BrevityMock.refreshIcons();
+      return;
+    }
+
+    const errBanner =
+      state === "error"
+        ? `<div class="auth-alert auth-alert--error"><i data-lucide="alert-circle"></i><span>Invalid email or password. Check your tenant credentials and try again.</span></div>`
+        : "";
+
+    host.innerHTML = `
+      <div class="auth-logo">
+        <img class="logo-dark" src="assets/brevity-logo-on-dark.svg" alt="Brevity">
+        <img class="logo-light" src="assets/brevity-logo-on-light.svg" alt="Brevity">
+      </div>
+      <div>
+        <h1 style="font-size:var(--text-heading);font-weight:600">Sign in to your tenant</h1>
+        <p class="secondary" style="margin-top:4px">Browse files, blobs, and databases across your apps.</p>
+      </div>
+      ${errBanner}
+      <form id="login-form" style="display:flex;flex-direction:column;gap:12px">
+        <div class="field">
+          <label for="email">Email</label>
+          <input id="email" class="input" type="email" required value="priya@acme.dev" autocomplete="email">
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input id="password" class="input" type="password" required value="${state === "error" ? "wrongpass" : "correcthorse"}" autocomplete="current-password">
+        </div>
+        <button type="submit" class="btn btn--primary" style="margin-top:4px"><i data-lucide="arrow-right"></i>Sign in</button>
+      </form>
+      <div class="auth-foot">
+        <span class="mono">API: http://localhost:8080</span>
+        <span>Tenant users only</span>
+      </div>
+    `;
+
+    document.getElementById("login-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      location.href = "db.html?state=grid";
+    });
+    BrevityMock.refreshIcons();
+  });
+</script>
+</body>
+</html>

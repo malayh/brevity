@@ -1,0 +1,143 @@
+:root {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --text-caption: 11px;
+  --text-caption--line-height: 15px;
+  --text-label: 12px;
+  --text-label--line-height: 16px;
+  --text-body: 13px;
+  --text-body--line-height: 19px;
+  --text-data: 12px;
+  --text-data--line-height: 17px;
+  --text-title: 14px;
+  --text-title--line-height: 20px;
+  --text-heading: 16px;
+  --text-heading--line-height: 22px;
+  --text-page: 20px;
+  --text-page--line-height: 28px;
+
+  --tracking-heading: -0.015em;
+  --spacing: 0.25rem;
+
+  --radius-badge: 4px;
+  --radius-control: 6px;
+  --radius-panel: 8px;
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --duration-fast: 110ms;
+  --duration-base: 160ms;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --icon-sm: 14px;
+  --icon-md: 16px;
+
+  color-scheme: dark;
+
+  --color-canvas: oklch(0.185 0.006 205);
+  --color-surface: oklch(0.218 0.006 205);
+  --color-raised: oklch(0.252 0.007 205);
+  --color-overlay: oklch(0.285 0.008 205);
+  --color-backdrop: oklch(0.1 0.006 205 / 0.65);
+  --color-hover: color-mix(in oklab, var(--color-fg) 5.5%, transparent);
+  --color-selected: color-mix(in oklab, var(--color-brand) 14%, transparent);
+
+  --color-line-subtle: color-mix(in oklab, var(--color-fg) 6.5%, transparent);
+  --color-line: color-mix(in oklab, var(--color-fg) 11%, transparent);
+  --color-line-strong: color-mix(in oklab, var(--color-fg) 19%, transparent);
+
+  --color-fg: #f1f3f1;
+  --color-fg-secondary: oklch(0.8 0.008 205);
+  --color-fg-muted: oklch(0.65 0.009 205);
+  --color-fg-disabled: oklch(0.47 0.008 205);
+
+  --color-brand: #2dd4bf;
+  --color-brand-hover: #5eead4;
+  --color-brand-subtle: color-mix(in oklab, var(--color-brand) 14%, transparent);
+  --color-brand-border: color-mix(in oklab, var(--color-brand) 42%, transparent);
+  --color-brand-fg: #2dd4bf;
+  --color-fg-on-brand: #052220;
+  --color-focus: var(--color-brand-fg);
+
+  --color-ok: oklch(0.79 0.14 155);
+  --color-ok-solid: oklch(0.69 0.15 155);
+  --color-ok-subtle: color-mix(in oklab, var(--color-ok-solid) 15%, transparent);
+  --color-ok-border: color-mix(in oklab, var(--color-ok-solid) 42%, transparent);
+
+  --color-warn: #f6b74b;
+  --color-warn-solid: oklch(0.77 0.155 72);
+  --color-warn-subtle: color-mix(in oklab, var(--color-warn-solid) 15%, transparent);
+  --color-warn-border: color-mix(in oklab, var(--color-warn-solid) 42%, transparent);
+
+  --color-error: oklch(0.75 0.17 28);
+  --color-error-solid: oklch(0.58 0.21 27);
+  --color-error-subtle: color-mix(in oklab, var(--color-error-solid) 16%, transparent);
+  --color-error-border: color-mix(in oklab, var(--color-error-solid) 44%, transparent);
+  --color-fg-on-error: #ffffff;
+
+  --color-info: oklch(0.78 0.12 245);
+  --color-info-solid: oklch(0.68 0.13 245);
+  --color-info-subtle: color-mix(in oklab, var(--color-info-solid) 15%, transparent);
+  --color-info-border: color-mix(in oklab, var(--color-info-solid) 42%, transparent);
+
+  --color-purple: oklch(0.78 0.13 300);
+  --color-purple-subtle: color-mix(in oklab, var(--color-purple) 15%, transparent);
+  --color-purple-border: color-mix(in oklab, var(--color-purple) 40%, transparent);
+
+  --color-neutral: var(--color-fg-secondary);
+  --color-neutral-solid: oklch(0.6 0.008 205);
+  --color-neutral-subtle: color-mix(in oklab, var(--color-neutral-solid) 15%, transparent);
+  --color-neutral-border: color-mix(in oklab, var(--color-neutral-solid) 40%, transparent);
+
+  --color-editor-bg: oklch(0.165 0.006 205);
+  --color-editor-gutter: oklch(0.18 0.006 205);
+  --color-diff-add: oklch(0.45 0.13 155 / 0.22);
+  --color-diff-del: oklch(0.48 0.18 28 / 0.22);
+
+  --shadow-overlay: 0 0 0 1px var(--color-line), 0 14px 34px -8px oklch(0 0 0 / 0.62), 0 2px 8px oklch(0 0 0 / 0.35);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --color-canvas: oklch(0.972 0.003 195);
+  --color-surface: #ffffff;
+  --color-raised: oklch(0.955 0.004 195);
+  --color-overlay: #ffffff;
+  --color-backdrop: oklch(0.2 0.008 205 / 0.36);
+  --color-hover: color-mix(in oklab, var(--color-fg) 4.5%, transparent);
+  --color-selected: color-mix(in oklab, var(--color-brand) 11%, transparent);
+
+  --color-line-subtle: color-mix(in oklab, var(--color-fg) 7%, transparent);
+  --color-line: color-mix(in oklab, var(--color-fg) 12%, transparent);
+  --color-line-strong: color-mix(in oklab, var(--color-fg) 22%, transparent);
+
+  --color-fg: oklch(0.2 0.008 210);
+  --color-fg-secondary: oklch(0.4 0.01 210);
+  --color-fg-muted: oklch(0.53 0.01 210);
+  --color-fg-disabled: oklch(0.7 0.008 210);
+
+  --color-brand: #0d9488;
+  --color-brand-hover: #0f766e;
+  --color-brand-subtle: color-mix(in oklab, var(--color-brand) 11%, transparent);
+  --color-brand-border: color-mix(in oklab, var(--color-brand) 36%, transparent);
+  --color-brand-fg: #0f766e;
+  --color-fg-on-brand: #ffffff;
+
+  --color-ok: oklch(0.47 0.14 155);
+  --color-ok-solid: oklch(0.55 0.15 155);
+  --color-warn: oklch(0.54 0.15 65);
+  --color-warn-solid: oklch(0.67 0.16 70);
+  --color-error: oklch(0.52 0.2 27);
+  --color-error-solid: oklch(0.54 0.21 27);
+  --color-info: oklch(0.48 0.15 248);
+  --color-info-solid: oklch(0.56 0.16 248);
+  --color-purple: oklch(0.48 0.16 298);
+
+  --color-editor-bg: oklch(0.985 0.002 195);
+  --color-editor-gutter: oklch(0.962 0.003 195);
+  --color-diff-add: oklch(0.62 0.15 155 / 0.16);
+  --color-diff-del: oklch(0.58 0.2 28 / 0.15);
+
+  --shadow-overlay: 0 0 0 1px var(--color-line), 0 12px 28px -8px oklch(0.2 0.01 205 / 0.16), 0 2px 6px oklch(0.2 0.01 205 / 0.08);
+}

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Database Studio · acme / crm · Brevity</title>
+<link rel="icon" href="assets/brevity-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="components.css">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js" defer></script>
+<script src="components.js"></script>
+<script src="kit/story.js"></script>
+<script src="kit/db.js" defer></script>
+</head>
+<body>
+<div class="app-shell">
+  <nav class="sidebar" id="sidebar" aria-label="Main"></nav>
+  <div class="scrim" id="scrim"></div>
+  <div class="app-main">
+    <header class="mobile-topbar">
+      <button type="button" class="btn btn--ghost btn--icon btn--sm" data-nav-open aria-label="Open navigation"><i data-lucide="menu"></i></button>
+      <img src="assets/brevity-icon.svg" alt="" style="height:20px">
+      <span style="font-weight:600">acme / crm · Database</span>
+    </header>
+    <header class="workspace-head">
+      <div class="workspace-head__left">
+        <span class="workspace-head__title" id="db-title"><i data-lucide="database" style="color:var(--color-brand-fg)"></i>deals</span>
+        <span class="badge" title="DDL managed via .brevity migrations"><i data-lucide="lock"></i>Schema v3 · read-only</span>
+        <span class="badge badge--info"><i data-lucide="bot"></i>agent:sales-bot · 2m ago</span>
+      </div>
+      <div class="workspace-head__actions" id="db-head-actions"></div>
+    </header>
+    <div class="workspace-body">
+      <aside class="pane-tree" id="db-nav" aria-label="Tables and views"></aside>
+      <section class="pane-center" id="db-main"></section>
+    </div>
+  </div>
+</div>
+<div id="drawer-root"></div>
+<div id="modal-root"></div>
+</body>
+</html>
