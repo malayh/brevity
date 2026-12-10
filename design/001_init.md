@@ -493,7 +493,7 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - REST Auto-CRUD binds JSON values via `$n::text::<format_type>` and returns rows via Postgres `to_jsonb(...)` so all Postgres column types (including `uuid`, `jsonb`, `timestamptz`, `vector`) work uniformly without manual per-type serialization.
   - PG wire proxy implements RFC 5802 SCRAM-SHA-256 upstream authentication directly for Postgres 16 compatibility and generates self-signed dev TLS certs via `rcgen` when `BREVITY_TLS_CERT`/`BREVITY_TLS_KEY` are unset.
 
-### Phase 3 — Blob Data Plane: HTTP Blob API & S3-Compatible SigV4 Gateway · deps: P1 · —
+### Phase 3 — Blob Data Plane: HTTP Blob API & S3-Compatible SigV4 Gateway · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevityd/src/blob/store.rs`: streaming S3 backend client (`aws-sdk-s3` / `object_store`) mapping `(tenant_uid, app_slug, bucket, key)` -> `tenants/<tid>/apps/<app>/buckets/<bucket>/<key>`, plus `ResourceProvisioner::provision_buckets` implementation verifying backing bucket connectivity.
@@ -503,11 +503,14 @@ Work is executed one requested phase at a time; do not combine or execute phases
 - **Verify:**
   - Integration test `crates/brevityd/tests/p3_blob_dataplane.rs` against compose MinIO proves: streaming upload/download/range-read/delete via HTTP Blob API; presigned URL works without bearer token and expires; standard `aws-sdk-s3` client configured with `force_path_style(true)` and token S3 creds runs `ListBuckets` (sees only permitted apps), `PutObject`, `GetObject`, and multipart upload on `crm--attachments`, gets `403 AccessDenied` on another app's bucket or after token revocation, and cannot access Tenant 2's prefix.
 - **Checklist:**
-  - [ ] Streaming S3 backend adapter + `ResourceProvisioner::provision_buckets` wired into `apply`
-  - [ ] HTTP Blob streaming API + presigned URLs + async audit logging
-  - [ ] SigV4 verifier + S3-compatible gateway (`:9001`) including multipart uploads
-  - [ ] CLI `brevity blob` commands (including `brevity blob env`)
-  - [ ] `p3_blob_dataplane` integration tests passing against MinIO
+  - [x] Streaming S3 backend adapter + `ResourceProvisioner::provision_buckets` wired into `apply`
+  - [x] HTTP Blob streaming API + presigned URLs + async audit logging
+  - [x] SigV4 verifier + S3-compatible gateway (`:9001`) including multipart uploads
+  - [x] CLI `brevity blob` commands (including `brevity blob env`)
+  - [x] `p3_blob_dataplane` integration tests passing against MinIO
+- **Implementation notes:**
+  - `BlobStore` streams directly over `reqwest` with SigV4 `UNSIGNED-PAYLOAD` rather than pulling `aws-sdk-s3` into `brevityd`'s runtime binary; `aws-sdk-s3` lives in `[dev-dependencies]` to test real SDK wire compatibility.
+  - S3 gateway registers both `/{bucket}` and `/{bucket}/` routes (required by `aws-sdk-s3` path-style `HeadBucket`/`ListObjectsV2`) and decodes `aws-chunked` streaming uploads (`STREAMING-*` / `Content-Encoding: aws-chunked`).
 
 ### Phase 4 — Filesystem Data Plane: gRPC `FsService`, HTTP Fallback & `brevity mount` FUSE Client · deps: P1 · —
 

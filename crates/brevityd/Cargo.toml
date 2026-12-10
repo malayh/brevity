@@ -18,6 +18,8 @@ hex.workspace = true
 hmac.workspace = true
 moka.workspace = true
 pbkdf2.workspace = true
+percent-encoding.workspace = true
+quick-xml.workspace = true
 rand.workspace = true
 rcgen.workspace = true
 reqwest.workspace = true
@@ -34,3 +36,7 @@ tower-http.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+aws-credential-types = "1"
+aws-sdk-s3 = { version = "1", default-features = false, features = ["behavior-version-latest", "rt-tokio", "default-https-client"] }

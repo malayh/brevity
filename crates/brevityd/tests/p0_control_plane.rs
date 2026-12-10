@@ -20,6 +20,7 @@ async fn spawn_test_server() -> (String, AppState, PathBuf) {
     let config = Config {
         bind_addr: "127.0.0.1:0".to_owned(),
         pgproxy_bind_addr: "127.0.0.1:0".to_owned(),
+        s3_gateway_bind_addr: "127.0.0.1:0".to_owned(),
         tls_cert_path: None,
         tls_key_path: None,
         database_url: std::env::var("BREVITY_DATABASE_URL").unwrap_or_else(|_| {

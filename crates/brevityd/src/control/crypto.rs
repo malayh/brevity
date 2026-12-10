@@ -71,11 +71,15 @@ impl MasterKey {
             .map_err(|_| BrevityError::Internal("decryption failed".to_owned()))
     }
 
-    fn jwt_key(&self) -> [u8; 32] {
+    pub fn derive_subkey(&self, domain: &[u8]) -> [u8; 32] {
         let mut hasher = Sha256::new();
-        hasher.update(b"brevity-jwt-v1:");
+        hasher.update(domain);
         hasher.update(self.0);
         hasher.finalize().into()
+    }
+
+    fn jwt_key(&self) -> [u8; 32] {
+        self.derive_subkey(b"brevity-jwt-v1:")
     }
 
     pub fn issue_jwt(

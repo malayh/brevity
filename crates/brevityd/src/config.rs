@@ -10,6 +10,7 @@ use crate::control::crypto::MasterKey;
 pub struct Config {
     pub bind_addr: String,
     pub pgproxy_bind_addr: String,
+    pub s3_gateway_bind_addr: String,
     pub tls_cert_path: Option<PathBuf>,
     pub tls_key_path: Option<PathBuf>,
     pub database_url: String,
@@ -41,6 +42,8 @@ impl Config {
                 .unwrap_or_else(|_| "127.0.0.1:8080".to_owned()),
             pgproxy_bind_addr: env::var("BREVITY_PGPROXY_BIND_ADDR")
                 .unwrap_or_else(|_| "127.0.0.1:5433".to_owned()),
+            s3_gateway_bind_addr: env::var("BREVITY_S3_GATEWAY_BIND_ADDR")
+                .unwrap_or_else(|_| "127.0.0.1:9001".to_owned()),
             tls_cert_path: env::var("BREVITY_TLS_CERT").ok().map(PathBuf::from),
             tls_key_path: env::var("BREVITY_TLS_KEY").ok().map(PathBuf::from),
             database_url: required_env("BREVITY_DATABASE_URL")?,

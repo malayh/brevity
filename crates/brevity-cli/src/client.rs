@@ -73,6 +73,40 @@ impl ApiClient {
         })
     }
 
+    pub async fn request_raw(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+        content_type: Option<&str>,
+    ) -> Result<reqwest::Response> {
+        let url = format!("{}{}", self.base_url, path);
+        let token = self
+            .token
+            .as_deref()
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| {
+                anyhow!("not authenticated: run `brevity login` or set BREVITY_TOKEN")
+            })?;
+        let mut req = self.http.request(method, &url).bearer_auth(token);
+        if let Some(ct) = content_type {
+            req = req.header("content-type", ct);
+        }
+        if let Some(b) = body {
+            req = req.body(b);
+        }
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("request failed: {url}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
+            return Err(anyhow!("server returned {}: {}", status, text));
+        }
+        Ok(resp)
+    }
+
     pub async fn request(
         &self,
         method: Method,

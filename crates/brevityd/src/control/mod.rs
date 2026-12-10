@@ -23,9 +23,11 @@ use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
 use brevity_core::error::BrevityError;
-use brevity_core::provisioner::{NoopResourceProvisioner, ResourceProvisioner};
+use brevity_core::provisioner::ResourceProvisioner;
 
 use crate::apply;
+use crate::blob;
+use crate::blob::store::{BackingResourceProvisioner, BlobStore};
 use crate::config::Config;
 use crate::control::audit::AuditBatcher;
 use crate::control::auth::CachedToken;
@@ -47,6 +49,7 @@ pub struct AppState {
     pub catalog_cache: CatalogCache,
     pub audit_batcher: AuditBatcher,
     pub active_pg_sessions: ActivePgSessions,
+    pub blob_store: BlobStore,
 }
 
 impl AppState {
@@ -80,7 +83,9 @@ impl AppState {
             .time_to_live(Duration::from_secs(5))
             .build();
 
-        let provisioner: Arc<dyn ResourceProvisioner> = Arc::new(NoopResourceProvisioner);
+        let blob_store = BlobStore::from_config(&config)?;
+        let provisioner: Arc<dyn ResourceProvisioner> =
+            Arc::new(BackingResourceProvisioner::new(blob_store.clone()));
         let role_pools = RolePoolCache::new();
         let catalog_cache = CatalogCache::new();
         let audit_batcher = AuditBatcher::spawn(control_pool.clone());
@@ -97,6 +102,7 @@ impl AppState {
             catalog_cache,
             audit_batcher,
             active_pg_sessions,
+            blob_store,
         })
     }
 }
@@ -158,6 +164,15 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/apps/{app}/db/sql", post(db::sql::app_sql))
         .route("/v1/db/sql", post(db::sql::tenant_sql))
+        .route("/v1/apps/{app}/blobs/{bucket}", get(blob::http::list_blobs))
+        .route(
+            "/v1/apps/{app}/blobs/{bucket}/{*key}",
+            get(blob::http::get_blob)
+                .put(blob::http::put_blob)
+                .head(blob::http::head_blob)
+                .delete(blob::http::delete_blob)
+                .post(blob::http::presign_blob),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

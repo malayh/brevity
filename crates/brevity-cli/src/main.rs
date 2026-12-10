@@ -1,5 +1,7 @@
 mod client;
 
+use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
 use anyhow::{anyhow, Result};
@@ -9,6 +11,7 @@ use reqwest::Method;
 use serde_json::json;
 
 use brevity_core::auth::{AppScope, Capability};
+use brevity_core::ids::{AppSlug, BucketName};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
@@ -61,6 +64,67 @@ enum Command {
     Db {
         #[command(subcommand)]
         action: DbAction,
+    },
+    Blob {
+        #[command(subcommand)]
+        action: BlobAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum BlobAction {
+    Ls {
+        app: String,
+        bucket: String,
+        #[arg(long)]
+        prefix: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Put {
+        app: String,
+        bucket: String,
+        key: String,
+        file: PathBuf,
+        #[arg(long)]
+        content_type: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Get {
+        app: String,
+        bucket: String,
+        key: String,
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Rm {
+        app: String,
+        bucket: String,
+        key: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Presign {
+        app: String,
+        bucket: String,
+        key: String,
+        #[arg(long, default_value = "GET")]
+        method: String,
+        #[arg(long, default_value_t = 900)]
+        ttl_secs: i64,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Env {
+        #[arg(long)]
+        app: String,
+        #[arg(long, default_value_t = 9001)]
+        s3_port: u16,
+        #[arg(long)]
+        tenant: Option<String>,
     },
 }
 
@@ -343,6 +407,146 @@ async fn main() -> Result<()> {
                 let host = parsed.host_str().unwrap_or("127.0.0.1");
                 let db = app.unwrap_or_else(|| "brevity".to_owned());
                 println!("postgresql://brevity:{tok}@{host}:{pg_port}/{db}?sslmode=require");
+            }
+        },
+        Command::Blob { action } => match action {
+            BlobAction::Ls {
+                app,
+                bucket,
+                prefix,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let mut qs = Vec::new();
+                if let Some(t) = tenant {
+                    qs.push(format!("tenant={t}"));
+                }
+                if let Some(p) = prefix {
+                    qs.push(format!("prefix={p}"));
+                }
+                let path = if qs.is_empty() {
+                    format!("/v1/apps/{app}/blobs/{bucket}")
+                } else {
+                    format!("/v1/apps/{app}/blobs/{bucket}?{}", qs.join("&"))
+                };
+                let resp = client.request(Method::GET, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            BlobAction::Put {
+                app,
+                bucket,
+                key,
+                file,
+                content_type,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let data = fs::read(&file)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/blobs/{bucket}/{key}"),
+                };
+                let resp = client
+                    .request_raw(
+                        Method::PUT,
+                        &path,
+                        Some(data),
+                        content_type.as_deref().or(Some("application/octet-stream")),
+                    )
+                    .await?;
+                let json_val: serde_json::Value = resp.json().await?;
+                println!("{}", serde_json::to_string_pretty(&json_val)?);
+            }
+            BlobAction::Get {
+                app,
+                bucket,
+                key,
+                output,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/blobs/{bucket}/{key}"),
+                };
+                let resp = client.request_raw(Method::GET, &path, None, None).await?;
+                let bytes = resp.bytes().await?;
+                if let Some(out_path) = output {
+                    fs::write(out_path, &bytes)?;
+                } else {
+                    std::io::stdout().write_all(&bytes)?;
+                }
+            }
+            BlobAction::Rm {
+                app,
+                bucket,
+                key,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
+                    None => format!("/v1/apps/{app}/blobs/{bucket}/{key}"),
+                };
+                let _ = client
+                    .request_raw(Method::DELETE, &path, None, None)
+                    .await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({ "deleted": key }))?
+                );
+            }
+            BlobAction::Presign {
+                app,
+                bucket,
+                key,
+                method,
+                ttl_secs,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}/presign?tenant={t}"),
+                    None => format!("/v1/apps/{app}/blobs/{bucket}/{key}/presign"),
+                };
+                let resp = client
+                    .request(
+                        Method::POST,
+                        &path,
+                        Some(json!({ "method": method, "ttl_secs": ttl_secs })),
+                        true,
+                    )
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            BlobAction::Env {
+                app,
+                s3_port,
+                tenant,
+            } => {
+                let client = ApiClient::new(url.clone(), token)?;
+                let app_slug = AppSlug::parse(&app)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}?tenant={t}"),
+                    None => format!("/v1/apps/{app}"),
+                };
+                let detail = client.request(Method::GET, &path, None, true).await?;
+                let parsed = reqwest::Url::parse(&url)?;
+                let host = parsed.host_str().unwrap_or("127.0.0.1");
+                let scheme = parsed.scheme();
+                println!("export AWS_ENDPOINT_URL={scheme}://{host}:{s3_port}");
+                println!("export AWS_REGION=us-east-1");
+                if let Some(buckets) = detail["buckets"].as_array() {
+                    for b in buckets {
+                        if let Some(name) = b["name"].as_str() {
+                            if let Ok(bname) = BucketName::parse(name) {
+                                let vbucket = app_slug.s3_virtual_bucket(&bname);
+                                let env_key = name.replace('-', "_").to_ascii_uppercase();
+                                println!("export BREVITY_BUCKET_{env_key}={vbucket}");
+                            }
+                        }
+                    }
+                }
             }
         },
     }
