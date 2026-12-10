@@ -51,6 +51,7 @@ async fn spawn_server() -> (String, String, PathBuf) {
         pg_bin_dir: None,
         root_key: TEST_ROOT_KEY.to_owned(),
         master_key: MasterKey::from_hex(TEST_MASTER_HEX).unwrap(),
+        cors_origins: vec![],
     };
 
     let state = AppState::init(config).await.expect("state init");

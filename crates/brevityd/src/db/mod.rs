@@ -1,4 +1,5 @@
 pub mod catalog;
+pub mod query;
 pub mod rest;
 pub mod roles;
 pub mod sql;

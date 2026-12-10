@@ -10,15 +10,20 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::header::{
+    ACCEPT_RANGES, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_MATCH,
+    IF_NONE_MATCH, RANGE,
+};
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use moka::future::Cache;
 use serde::Serialize;
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 use uuid::Uuid;
 
@@ -39,6 +44,7 @@ use crate::fs::grpc::FsHandleManager;
 use crate::fs::http as fs_http;
 use crate::pgproxy::ActivePgSessions;
 use crate::pitr;
+use crate::ui;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -142,10 +148,18 @@ pub struct HealthResponse {
 }
 
 pub fn build_router(state: AppState) -> Router {
-    Router::new()
+    let cors_origins: Vec<HeaderValue> = state
+        .config
+        .cors_origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+
+    let mut router = Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/bootstrap/admin", post(auth::bootstrap_admin))
         .route("/v1/auth/login", post(auth::login))
+        .route("/v1/auth/me", get(auth::me))
         .route(
             "/v1/tenants",
             post(tenants::create_tenant).get(tenants::list_tenants),
@@ -173,8 +187,32 @@ pub fn build_router(state: AppState) -> Router {
                 .patch(db::rest::patch_table)
                 .delete(db::rest::delete_table),
         )
+        .route(
+            "/v1/apps/{app}/db/tables/{table}/query",
+            post(db::query::structured_query),
+        )
+        .route(
+            "/v1/apps/{app}/db/tables/{table}/distinct/{column}",
+            get(db::query::distinct_values),
+        )
         .route("/v1/apps/{app}/db/sql", post(db::sql::app_sql))
         .route("/v1/db/sql", post(db::sql::tenant_sql))
+        .route(
+            "/v1/apps/{app}/ui/views",
+            get(ui::list_views).post(ui::create_view),
+        )
+        .route(
+            "/v1/apps/{app}/ui/views/{id}",
+            patch(ui::update_view).delete(ui::delete_view),
+        )
+        .route(
+            "/v1/ui/queries",
+            get(ui::list_saved_queries).post(ui::create_saved_query),
+        )
+        .route(
+            "/v1/ui/queries/{id}",
+            patch(ui::update_saved_query).delete(ui::delete_saved_query),
+        )
         .route("/v1/apps/{app}/blobs/{bucket}", get(blob::http::list_blobs))
         .route(
             "/v1/apps/{app}/blobs/{bucket}/{*key}",
@@ -191,6 +229,11 @@ pub fn build_router(state: AppState) -> Router {
                 .put(fs_http::write_file)
                 .delete(fs_http::delete_path),
         )
+        .route(
+            "/v1/apps/{app}/fs/presign/{*path}",
+            post(fs_http::presign_file),
+        )
+        .route("/v1/apps/{app}/fs/rename", post(fs_http::rename_path))
         .route("/v1/apps/{app}/fs/mkdir/{*path}", post(fs_http::mkdir_path))
         .route(
             "/v1/tenants/{tenant}/recovery",
@@ -205,7 +248,39 @@ pub fn build_router(state: AppState) -> Router {
             post(pitr::api::promote_recovery),
         )
         .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .with_state(state);
+
+    if !cors_origins.is_empty() {
+        let cors = CorsLayer::new()
+            .allow_origin(AllowOrigin::list(cors_origins))
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::HEAD,
+                Method::OPTIONS,
+            ])
+            .allow_headers([
+                AUTHORIZATION,
+                CONTENT_TYPE,
+                HeaderName::from_static("prefer"),
+                IF_MATCH,
+                IF_NONE_MATCH,
+                RANGE,
+            ])
+            .expose_headers([
+                HeaderName::from_static("x-total-count"),
+                ETAG,
+                CONTENT_DISPOSITION,
+                CONTENT_RANGE,
+                ACCEPT_RANGES,
+            ]);
+        router = router.layer(cors);
+    }
+
+    router
 }
 
 async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<HealthResponse>) {

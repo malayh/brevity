@@ -48,6 +48,7 @@ async fn spawn_test_server() -> (String, AppState, PathBuf) {
         pg_bin_dir: std::env::var("BREVITY_PG_BIN_DIR").ok().map(PathBuf::from),
         root_key: TEST_ROOT_KEY.to_owned(),
         master_key: MasterKey::from_hex(TEST_MASTER_HEX).unwrap(),
+        cors_origins: vec![],
     };
 
     let state = AppState::init(config).await.expect("state init");

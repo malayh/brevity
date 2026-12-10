@@ -51,7 +51,7 @@ tokio-stream = { version = "0.1", features = ["net"] }
 toml = "0.8"
 tonic = "0.12"
 tonic-build = "0.12"
-tower-http = { version = "0.6", features = ["trace"] }
+tower-http = { version = "0.6", features = ["cors", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4", "serde"] }

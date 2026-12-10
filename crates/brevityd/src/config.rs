@@ -28,6 +28,7 @@ pub struct Config {
     pub pg_bin_dir: Option<PathBuf>,
     pub root_key: String,
     pub master_key: MasterKey,
+    pub cors_origins: Vec<String>,
 }
 
 impl Config {
@@ -72,6 +73,13 @@ impl Config {
             pg_bin_dir: env::var("BREVITY_PG_BIN_DIR").ok().map(PathBuf::from),
             root_key,
             master_key,
+            cors_origins: env::var("BREVITY_CORS_ORIGINS")
+                .unwrap_or_else(|_| "http://localhost:6623,http://127.0.0.1:6623".to_owned())
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToOwned::to_owned)
+                .collect(),
         })
     }
 

@@ -301,6 +301,15 @@ impl AppJail {
         Ok(())
     }
 
+    pub fn remove_tree(&self, rel: &str) -> Result<(), io::Error> {
+        let parts = split_clean_components(rel)?;
+        if parts.is_empty() {
+            return Err(io::Error::from_raw_os_error(libc::EBUSY));
+        }
+        let (parent_fd, leaf) = self.open_parent(&parts)?;
+        remove_tree_at(parent_fd.as_raw_fd(), leaf)
+    }
+
     pub fn rename(&self, old_rel: &str, new_rel: &str) -> Result<(), io::Error> {
         let old_parts = split_clean_components(old_rel)?;
         let new_parts = split_clean_components(new_rel)?;
@@ -584,4 +593,57 @@ pub fn split_clean_components(raw: &str) -> Result<Vec<&str>, io::Error> {
 
 fn cstr_from_str(s: &str) -> Result<CString, io::Error> {
     CString::new(s).map_err(|_| io::Error::from_raw_os_error(libc::EINVAL))
+}
+
+fn remove_tree_at(parent_fd: RawFd, leaf: &str) -> Result<(), io::Error> {
+    let attr = fstatat_nofollow(parent_fd, leaf)?;
+    let c_leaf = cstr_from_str(leaf)?;
+    if attr.kind != EntryKind::Dir {
+        let rc = unsafe { libc::unlinkat(parent_fd, c_leaf.as_ptr(), 0) };
+        if rc < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        return Ok(());
+    }
+
+    let dir_fd = openat2(
+        parent_fd,
+        leaf,
+        (libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) as u64,
+        0,
+    )?;
+    let iter_fd = dup_fd(dir_fd.as_raw_fd())?;
+    let raw_dir = unsafe { libc::fdopendir(iter_fd.as_raw_fd()) };
+    if raw_dir.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    std::mem::forget(iter_fd);
+
+    let mut children = Vec::new();
+    loop {
+        let ent = unsafe { libc::readdir(raw_dir) };
+        if ent.is_null() {
+            break;
+        }
+        let c_name = unsafe { CStr::from_ptr((*ent).d_name.as_ptr()) };
+        if let Ok(name) = c_name.to_str() {
+            if name != "." && name != ".." {
+                children.push(name.to_owned());
+            }
+        }
+    }
+    unsafe {
+        libc::closedir(raw_dir);
+    }
+
+    for child in children {
+        remove_tree_at(dir_fd.as_raw_fd(), &child)?;
+    }
+    drop(dir_fd);
+
+    let rc = unsafe { libc::unlinkat(parent_fd, c_leaf.as_ptr(), libc::AT_REMOVEDIR) };
+    if rc < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }

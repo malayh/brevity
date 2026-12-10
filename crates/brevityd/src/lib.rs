@@ -6,6 +6,7 @@ pub mod db;
 pub mod fs;
 pub mod pgproxy;
 pub mod pitr;
+pub mod ui;
 
 pub use blob::s3_gateway::build_s3_router;
 pub use config::Config;

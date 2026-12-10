@@ -180,6 +180,21 @@ pub struct AuthResponse {
     pub user: UserView,
 }
 
+#[derive(Debug, Serialize)]
+pub struct MeTenantView {
+    pub id: Uuid,
+    pub uid: String,
+    pub slug: String,
+    pub role: String,
+    pub status: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MeResponse {
+    pub user: UserView,
+    pub tenants: Vec<MeTenantView>,
+}
+
 pub async fn bootstrap_admin(
     State(state): State<AppState>,
     principal: Principal,
@@ -283,6 +298,60 @@ pub async fn login(
             email,
             is_root_admin,
         },
+    }))
+}
+
+pub async fn me(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<MeResponse>, ApiError> {
+    let user_id = match principal {
+        Principal::User { user_id, .. } => user_id,
+        Principal::RootAdmin {
+            user_id: Some(user_id),
+        } => user_id,
+        Principal::RootAdmin { user_id: None } | Principal::Token(_) => {
+            return Err(BrevityError::Forbidden("user session token required".to_owned()).into());
+        }
+    };
+
+    let user_row = sqlx::query("SELECT id, email, is_root_admin FROM users WHERE id = $1")
+        .bind(user_id)
+        .fetch_optional(&state.control_pool)
+        .await
+        .map_err(|e| BrevityError::Internal(format!("user lookup failed: {e}")))?
+        .ok_or_else(|| BrevityError::Unauthorized("user not found".to_owned()))?;
+
+    let tenant_rows = sqlx::query(
+        "SELECT t.id, t.uid, t.slug, m.role, t.status \
+         FROM tenant_memberships m \
+         JOIN tenants t ON t.id = m.tenant_id \
+         WHERE m.user_id = $1 AND t.status = 'active' \
+         ORDER BY t.slug ASC",
+    )
+    .bind(user_id)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("memberships lookup failed: {e}")))?;
+
+    let tenants = tenant_rows
+        .into_iter()
+        .map(|r| MeTenantView {
+            id: r.get("id"),
+            uid: r.get("uid"),
+            slug: r.get("slug"),
+            role: r.get("role"),
+            status: r.get("status"),
+        })
+        .collect();
+
+    Ok(Json(MeResponse {
+        user: UserView {
+            id: user_row.get("id"),
+            email: user_row.get("email"),
+            is_root_admin: user_row.get("is_root_admin"),
+        },
+        tenants,
     }))
 }
 

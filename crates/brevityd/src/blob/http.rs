@@ -3,8 +3,8 @@ use std::time::Instant;
 use axum::body::Body;
 use axum::extract::{FromRequestParts, Path, Query, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HOST, IF_NONE_MATCH,
-    LAST_MODIFIED, RANGE,
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HOST,
+    IF_NONE_MATCH, LAST_MODIFIED, RANGE,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -37,6 +37,7 @@ pub struct ListBlobsQuery {
     pub prefix: Option<String>,
     pub cursor: Option<String>,
     pub limit: Option<u32>,
+    pub delimiter: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -45,6 +46,7 @@ pub struct BlobObjectQuery {
     pub method: Option<String>,
     pub exp: Option<i64>,
     pub sig: Option<String>,
+    pub download: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,12 +91,13 @@ pub async fn list_blobs(
             query.prefix.as_deref(),
             query.cursor.as_deref(),
             query.limit,
-            None,
+            query.delimiter.as_deref(),
         )
         .await?;
 
     Ok(Json(json!({
         "objects": res.objects,
+        "common_prefixes": res.common_prefixes,
         "next_cursor": res.next_cursor,
         "is_truncated": res.is_truncated,
     })))
@@ -264,6 +267,16 @@ pub async fn get_blob(
     copy_header(resp.headers(), &mut out_headers, ETAG);
     copy_header(resp.headers(), &mut out_headers, LAST_MODIFIED);
     copy_header(resp.headers(), &mut out_headers, ACCEPT_RANGES);
+    if matches!(query.download.as_deref(), Some("1" | "true")) {
+        let filename = obj_key
+            .rsplit('/')
+            .next()
+            .unwrap_or("download")
+            .replace('"', "");
+        if let Ok(hv) = HeaderValue::from_str(&format!(r#"attachment; filename="{filename}""#)) {
+            out_headers.insert(CONTENT_DISPOSITION, hv);
+        }
+    }
 
     let axum_status = StatusCode::from_u16(status.as_u16()).unwrap_or(StatusCode::OK);
     let body = Body::from_stream(resp.bytes_stream());
@@ -415,8 +428,15 @@ pub async fn presign_blob(
         "/v1/apps/{}/blobs/{}/{}?tenant={}&method={}&exp={}&sig={}",
         app, bucket, obj_key, tenant.uid, method, exp, sig
     );
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| matches!(*s, "http" | "https"))
+        .unwrap_or("http");
     let url = match headers.get(HOST).and_then(|v| v.to_str().ok()) {
-        Some(host) => format!("http://{host}{path}"),
+        Some(host) => format!("{scheme}://{host}{path}"),
         None => path.clone(),
     };
 
