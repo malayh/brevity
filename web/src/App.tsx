@@ -6,6 +6,7 @@ import { useAuth } from "./lib/auth";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { FilesPage } from "./features/files/FilesPage";
+import { BlobsPage } from "./features/blobs/BlobsPage";
 
 function RequireTenantUser({ children }: { children: React.ReactNode }) {
   const { token, me, isLoading } = useAuth();
@@ -123,11 +124,21 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/blobs/*"
+          path="/:tenant/:app/blobs"
           element={
             <RequireTenantUser>
               <AppShell>
-                <SurfacePlaceholder title="Blob Explorer" />
+                <BlobsPage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:app/blobs/:bucket/*"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <BlobsPage />
               </AppShell>
             </RequireTenantUser>
           }
