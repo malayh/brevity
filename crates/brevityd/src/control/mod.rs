@@ -38,6 +38,7 @@ use crate::db::roles::RolePoolCache;
 use crate::fs::grpc::FsHandleManager;
 use crate::fs::http as fs_http;
 use crate::pgproxy::ActivePgSessions;
+use crate::pitr;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -53,6 +54,7 @@ pub struct AppState {
     pub active_pg_sessions: ActivePgSessions,
     pub blob_store: BlobStore,
     pub fs_handles: FsHandleManager,
+    pub pitr_semaphore: Arc<tokio::sync::Semaphore>,
 }
 
 impl AppState {
@@ -96,6 +98,7 @@ impl AppState {
         let audit_batcher = AuditBatcher::spawn(control_pool.clone());
         let active_pg_sessions = ActivePgSessions::default();
         let fs_handles = FsHandleManager::spawn();
+        let pitr_semaphore = Arc::new(tokio::sync::Semaphore::new(1));
 
         Ok(Self {
             config,
@@ -110,6 +113,7 @@ impl AppState {
             active_pg_sessions,
             blob_store,
             fs_handles,
+            pitr_semaphore,
         })
     }
 }
@@ -188,6 +192,18 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(fs_http::delete_path),
         )
         .route("/v1/apps/{app}/fs/mkdir/{*path}", post(fs_http::mkdir_path))
+        .route(
+            "/v1/tenants/{tenant}/recovery",
+            post(pitr::api::start_recovery),
+        )
+        .route(
+            "/v1/tenants/{tenant}/recovery/{job_id}",
+            get(pitr::api::get_recovery).delete(pitr::api::cleanup_recovery),
+        )
+        .route(
+            "/v1/tenants/{tenant}/recovery/{job_id}/promote",
+            post(pitr::api::promote_recovery),
+        )
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

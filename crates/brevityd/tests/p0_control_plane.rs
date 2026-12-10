@@ -40,6 +40,9 @@ async fn spawn_test_server() -> (String, AppState, PathBuf) {
         s3_region: "us-east-1".to_owned(),
         fs_root: base_dir.join("fs"),
         recovery_dir: base_dir.join("recovery"),
+        pgbackrest_stanza: "brevity".to_owned(),
+        pgbackrest_bin: "pgbackrest".to_owned(),
+        pg_bin_dir: None,
         root_key: TEST_ROOT_KEY.to_owned(),
         master_key: MasterKey::from_hex(TEST_MASTER_HEX).unwrap(),
     };

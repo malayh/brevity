@@ -535,7 +535,7 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - `brevity mount` disables Linux `FUSE_WRITEBACK_CACHE` (`write_back(false)`) and sets zero `attr_ttl` / `ReplyCreated.ttl` for regular files while retaining `--cache-ttl` on directories. Under Linux FUSE `writeback_cache`, the kernel skips remote `i_size` updates on `getattr`, which broke concurrent-mount close-to-open visibility and atomic rename-over-existing (`git config` `.git/config.lock` -> `.git/config`).
   - `FsService` propagates exact POSIX errno codes via `x-brevity-errno` gRPC metadata so FUSE returns exact `EROFS`, `EXDEV`, `ELOOP`, `EACCES`, and `EWOULDBLOCK` semantics.
 
-### Phase 5 — Continuous Backups & Per-App / Per-Tenant PITR Orchestrator · deps: P2 · —
+### Phase 5 — Continuous Backups & Per-App / Per-Tenant PITR Orchestrator · deps: P2 · ✅ DONE
 
 - **Deliverables:**
   - `deploy/docker-compose.yml` + `deploy/postgres/` updated with `pgBackRest` stanza config archiving WAL + base backups to MinIO (`pgbackrest/` prefix).
@@ -549,12 +549,16 @@ Work is executed one requested phase at a time; do not combine or execute phases
     3. Trigger app-scoped recovery for `acme.crm` at `T1`, wait for `status = ready`, query `crm__pitr_<id>.contacts` and verify `"Alice"` is present.
     4. Promote recovery job -> `acme.crm.contacts` has `"Alice"` back, `acme.billing` and `globex.crm` retain all post-`T1` writes untouched, and `u_<tid>_crm_rw` continues working without permission errors.
 - **Checklist:**
-  - [ ] `pgBackRest` WAL archiving configured in dev/test Postgres image
-  - [ ] Ephemeral `postgres` subprocess recovery + RAII scratch cleanup
-  - [ ] App-scoped (`<app>__pitr_<id>`) and tenant-scoped staging restore
-  - [ ] Atomic `promote` swap + role/default-privilege re-application + `cleanup`
-  - [ ] Recovery HTTP API + CLI `brevity recovery` commands
-  - [ ] `p5_pitr_recovery` E2E test proving zero collateral impact on sibling apps & tenants
+  - [x] `pgBackRest` WAL archiving configured in dev/test Postgres image
+  - [x] Ephemeral `postgres` subprocess recovery + RAII scratch cleanup
+  - [x] App-scoped (`<app>__pitr_<id>`) and tenant-scoped staging restore
+  - [x] Atomic `promote` swap + role/default-privilege re-application + `cleanup`
+  - [x] Recovery HTTP API + CLI `brevity recovery` commands
+  - [x] `p5_pitr_recovery` E2E test proving zero collateral impact on sibling apps & tenants
+- **Implementation notes:**
+  - `deploy/postgres/start.sh` idempotently initializes the `brevity` `pgBackRest` stanza and runs an initial base backup on boot against local MinIO (`repo1-s3-endpoint=http://minio`).
+  - `pitr/runner.rs` generates a per-job `pgbackrest.conf` from `brevityd` S3 config, passes `--db-include=t_<tenant_uid>` and `--process-max=4` so restores skip neighboring tenants' data files, binds the ephemeral Unix socket under `/tmp/brv_pitr_<short_id>` (staying within Linux's 107-byte `AF_UNIX` `sun_path` limit), and omits `max_connections` override so standby recovery matches the primary's `max_connections`.
+  - App-scoped `promote` transfers restored table/sequence ownership to `u_<tid>_<app>_mig` alongside re-applying grants and `ALTER DEFAULT PRIVILEGES` so future `.brevity` migrations can alter restored tables.
 
 ### Conventions (all phases)
 - Format and lint with `cargo fmt --check` and `cargo clippy --workspace --all-targets -- -D warnings`.

@@ -82,6 +82,37 @@ enum Command {
         #[arg(long, default_value_t = 1)]
         cache_ttl: u64,
     },
+    Recovery {
+        #[command(subcommand)]
+        action: RecoveryAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum RecoveryAction {
+    Start {
+        #[arg(long)]
+        tenant: String,
+        #[arg(long)]
+        target: String,
+        #[arg(long)]
+        app: Option<String>,
+    },
+    Status {
+        #[arg(long)]
+        tenant: String,
+        job_id: String,
+    },
+    Promote {
+        #[arg(long)]
+        tenant: String,
+        job_id: String,
+    },
+    Cleanup {
+        #[arg(long)]
+        tenant: String,
+        job_id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -709,6 +740,56 @@ async fn main() -> Result<()> {
                     "FUSE mount is only supported on Linux; use `brevity fs`"
                 ));
             }
+        }
+        Command::Recovery { action } => {
+            let client = ApiClient::new(url, token)?;
+            let resp = match action {
+                RecoveryAction::Start {
+                    tenant,
+                    target,
+                    app,
+                } => {
+                    client
+                        .request(
+                            Method::POST,
+                            &format!("/v1/tenants/{tenant}/recovery"),
+                            Some(json!({ "target_time": target, "app": app })),
+                            true,
+                        )
+                        .await?
+                }
+                RecoveryAction::Status { tenant, job_id } => {
+                    client
+                        .request(
+                            Method::GET,
+                            &format!("/v1/tenants/{tenant}/recovery/{job_id}"),
+                            None,
+                            true,
+                        )
+                        .await?
+                }
+                RecoveryAction::Promote { tenant, job_id } => {
+                    client
+                        .request(
+                            Method::POST,
+                            &format!("/v1/tenants/{tenant}/recovery/{job_id}/promote"),
+                            None,
+                            true,
+                        )
+                        .await?
+                }
+                RecoveryAction::Cleanup { tenant, job_id } => {
+                    client
+                        .request(
+                            Method::DELETE,
+                            &format!("/v1/tenants/{tenant}/recovery/{job_id}"),
+                            None,
+                            true,
+                        )
+                        .await?
+                }
+            };
+            println!("{}", serde_json::to_string_pretty(&resp)?);
         }
     }
 

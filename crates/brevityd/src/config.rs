@@ -23,6 +23,9 @@ pub struct Config {
     pub s3_region: String,
     pub fs_root: PathBuf,
     pub recovery_dir: PathBuf,
+    pub pgbackrest_stanza: String,
+    pub pgbackrest_bin: String,
+    pub pg_bin_dir: Option<PathBuf>,
     pub root_key: String,
     pub master_key: MasterKey,
 }
@@ -62,6 +65,11 @@ impl Config {
             recovery_dir: PathBuf::from(
                 env::var("BREVITY_RECOVERY_DIR").unwrap_or_else(|_| "./.local/recovery".to_owned()),
             ),
+            pgbackrest_stanza: env::var("BREVITY_PGBACKREST_STANZA")
+                .unwrap_or_else(|_| "brevity".to_owned()),
+            pgbackrest_bin: env::var("BREVITY_PGBACKREST_BIN")
+                .unwrap_or_else(|_| "pgbackrest".to_owned()),
+            pg_bin_dir: env::var("BREVITY_PG_BIN_DIR").ok().map(PathBuf::from),
             root_key,
             master_key,
         })
