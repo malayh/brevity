@@ -1,9 +1,14 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
 use axum::extract::{Path, Query, State};
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, QueryBuilder, Row};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use brevity_core::error::BrevityError;
@@ -24,6 +29,101 @@ pub struct AuditEntry<'a> {
     pub status_code: i32,
     pub latency_ms: i32,
     pub meta: Value,
+}
+
+#[derive(Debug, Clone)]
+pub struct OwnedAuditEntry {
+    pub tenant_id: Option<Uuid>,
+    pub user_id: Option<Uuid>,
+    pub agent_id: Option<String>,
+    pub token_id: Option<Uuid>,
+    pub app_slug: Option<String>,
+    pub surface: &'static str,
+    pub action: String,
+    pub resource: String,
+    pub status_code: i32,
+    pub latency_ms: i32,
+    pub meta: Value,
+}
+
+#[derive(Clone)]
+pub struct AuditBatcher {
+    tx: mpsc::Sender<OwnedAuditEntry>,
+    dropped: Arc<AtomicU64>,
+}
+
+impl AuditBatcher {
+    pub fn spawn(pool: PgPool) -> Self {
+        let (tx, mut rx) = mpsc::channel::<OwnedAuditEntry>(4096);
+        let dropped = Arc::new(AtomicU64::new(0));
+        tokio::spawn(async move {
+            let mut buf = Vec::with_capacity(500);
+            let mut tick = tokio::time::interval(Duration::from_millis(250));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    maybe = rx.recv() => {
+                        match maybe {
+                            Some(item) => {
+                                buf.push(item);
+                                if buf.len() >= 500 {
+                                    flush_batch(&pool, &mut buf).await;
+                                }
+                            }
+                            None => {
+                                if !buf.is_empty() {
+                                    flush_batch(&pool, &mut buf).await;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                    _ = tick.tick() => {
+                        if !buf.is_empty() {
+                            flush_batch(&pool, &mut buf).await;
+                        }
+                    }
+                }
+            }
+        });
+        Self { tx, dropped }
+    }
+
+    pub fn enqueue(&self, entry: OwnedAuditEntry) {
+        if self.tx.try_send(entry).is_err() {
+            self.dropped.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    pub fn dropped_count(&self) -> u64 {
+        self.dropped.load(Ordering::Relaxed)
+    }
+}
+
+async fn flush_batch(pool: &PgPool, buf: &mut Vec<OwnedAuditEntry>) {
+    if buf.is_empty() {
+        return;
+    }
+    let mut qb = QueryBuilder::new(
+        "INSERT INTO audit_log \
+         (tenant_id, user_id, agent_id, token_id, app_slug, surface, action, resource, status_code, latency_ms, meta) ",
+    );
+    qb.push_values(buf.drain(..), |mut b, entry| {
+        b.push_bind(entry.tenant_id)
+            .push_bind(entry.user_id)
+            .push_bind(entry.agent_id)
+            .push_bind(entry.token_id)
+            .push_bind(entry.app_slug)
+            .push_bind(entry.surface)
+            .push_bind(entry.action)
+            .push_bind(entry.resource)
+            .push_bind(entry.status_code)
+            .push_bind(entry.latency_ms)
+            .push_bind(entry.meta);
+    });
+    if let Err(err) = qb.build().execute(pool).await {
+        tracing::warn!("audit batch flush failed: {err}");
+    }
 }
 
 pub async fn record_audit(pool: &PgPool, entry: AuditEntry<'_>) -> Result<(), BrevityError> {

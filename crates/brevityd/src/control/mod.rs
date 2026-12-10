@@ -27,8 +27,13 @@ use brevity_core::provisioner::{NoopResourceProvisioner, ResourceProvisioner};
 
 use crate::apply;
 use crate::config::Config;
+use crate::control::audit::AuditBatcher;
 use crate::control::auth::CachedToken;
 use crate::control::crypto::sigv4_head_headers;
+use crate::db;
+use crate::db::catalog::CatalogCache;
+use crate::db::roles::RolePoolCache;
+use crate::pgproxy::ActivePgSessions;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -38,6 +43,10 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub token_cache: Cache<[u8; 32], CachedToken>,
     pub provisioner: Arc<dyn ResourceProvisioner>,
+    pub role_pools: RolePoolCache,
+    pub catalog_cache: CatalogCache,
+    pub audit_batcher: AuditBatcher,
+    pub active_pg_sessions: ActivePgSessions,
 }
 
 impl AppState {
@@ -72,6 +81,10 @@ impl AppState {
             .build();
 
         let provisioner: Arc<dyn ResourceProvisioner> = Arc::new(NoopResourceProvisioner);
+        let role_pools = RolePoolCache::new();
+        let catalog_cache = CatalogCache::new();
+        let audit_batcher = AuditBatcher::spawn(control_pool.clone());
+        let active_pg_sessions = ActivePgSessions::default();
 
         Ok(Self {
             config,
@@ -80,6 +93,10 @@ impl AppState {
             http_client,
             token_cache,
             provisioner,
+            role_pools,
+            catalog_cache,
+            audit_batcher,
+            active_pg_sessions,
         })
     }
 }
@@ -131,6 +148,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/apps", get(apply::list_apps))
         .route("/v1/apps/{app}", get(apply::get_app))
         .route("/v1/apps/{app}/migrations", get(apply::list_app_migrations))
+        .route("/v1/apps/{app}/db/schema", get(db::rest::get_schema))
+        .route(
+            "/v1/apps/{app}/db/tables/{table}",
+            get(db::rest::query_table)
+                .post(db::rest::insert_table)
+                .patch(db::rest::patch_table)
+                .delete(db::rest::delete_table),
+        )
+        .route("/v1/apps/{app}/db/sql", post(db::sql::app_sql))
+        .route("/v1/db/sql", post(db::sql::tenant_sql))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }

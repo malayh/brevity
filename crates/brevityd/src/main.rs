@@ -1,7 +1,7 @@
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use brevityd::{build_router, AppState, Config};
+use brevityd::{build_router, pgproxy, AppState, Config};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,12 +14,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = Config::from_env()?;
     let bind_addr = config.bind_addr.clone();
+    let pgproxy_addr = config.pgproxy_bind_addr.clone();
     let state = AppState::init(config).await?;
-    let app = build_router(state);
+    let tls_acceptor = pgproxy::build_tls_acceptor(&state.config)?;
+    let app = build_router(state.clone());
 
-    let listener = TcpListener::bind(&bind_addr).await?;
-    tracing::info!("brevityd listening on {bind_addr}");
-    axum::serve(listener, app)
+    let http_listener = TcpListener::bind(&bind_addr).await?;
+    let pg_listener = TcpListener::bind(&pgproxy_addr).await?;
+    tracing::info!("brevityd HTTP listening on {bind_addr}");
+    tracing::info!("brevityd PG wire proxy (TLS) listening on {pgproxy_addr}");
+
+    let pg_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(err) = pgproxy::serve(pg_listener, pg_state, tls_acceptor).await {
+            tracing::error!("pgproxy stopped: {err}");
+        }
+    });
+
+    axum::serve(http_listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     Ok(())

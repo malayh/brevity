@@ -88,48 +88,7 @@ impl FromRequestParts<AppState> for Principal {
         }
 
         if bearer.starts_with("brv_") {
-            let hash = sha256_bytes(bearer.as_bytes());
-            if let Some(cached) = state.token_cache.get(&hash).await {
-                if cached.expires_at.is_some_and(|exp| exp <= Utc::now()) {
-                    state.token_cache.invalidate(&hash).await;
-                    return Err(BrevityError::Unauthorized("token expired".to_owned()).into());
-                }
-                return Ok(Principal::Token(cached));
-            }
-            let row = sqlx::query(
-                "SELECT tk.id, tk.tenant_id, tk.user_id, tk.agent_id, tk.app_scopes, tk.capabilities, tk.expires_at \
-                 FROM tokens tk \
-                 JOIN tenants te ON te.id = tk.tenant_id \
-                 WHERE tk.token_hash = $1 \
-                   AND te.status = 'active' \
-                   AND tk.revoked_at IS NULL \
-                   AND (tk.expires_at IS NULL OR tk.expires_at > now())",
-            )
-            .bind(hash.as_slice())
-            .fetch_optional(&state.control_pool)
-            .await
-            .map_err(|e| BrevityError::Internal(format!("token lookup failed: {e}")))?
-            .ok_or_else(|| BrevityError::Unauthorized("invalid or revoked token".to_owned()))?;
-
-            let scopes_val: serde_json::Value = row.get("app_scopes");
-            let app_scopes: AppScope = serde_json::from_value(scopes_val)
-                .map_err(|e| BrevityError::Internal(format!("corrupt token app_scopes: {e}")))?;
-            let cap_strings: Vec<String> = row.get("capabilities");
-            let capabilities = cap_strings
-                .iter()
-                .map(|c| c.parse::<Capability>())
-                .collect::<Result<Vec<_>, _>>()?;
-
-            let cached = CachedToken {
-                id: row.get("id"),
-                tenant_id: row.get("tenant_id"),
-                user_id: row.get("user_id"),
-                agent_id: row.get("agent_id"),
-                app_scopes,
-                capabilities,
-                expires_at: row.get("expires_at"),
-            };
-            state.token_cache.insert(hash, cached.clone()).await;
+            let cached = resolve_bearer_token(state, bearer).await?;
             return Ok(Principal::Token(cached));
         }
 
@@ -145,6 +104,55 @@ impl FromRequestParts<AppState> for Principal {
             })
         }
     }
+}
+
+pub async fn resolve_bearer_token(
+    state: &AppState,
+    bearer: &str,
+) -> Result<CachedToken, BrevityError> {
+    let hash = sha256_bytes(bearer.as_bytes());
+    if let Some(cached) = state.token_cache.get(&hash).await {
+        if cached.expires_at.is_some_and(|exp| exp <= Utc::now()) {
+            state.token_cache.invalidate(&hash).await;
+            return Err(BrevityError::Unauthorized("token expired".to_owned()));
+        }
+        return Ok(cached);
+    }
+    let row = sqlx::query(
+        "SELECT tk.id, tk.tenant_id, tk.user_id, tk.agent_id, tk.app_scopes, tk.capabilities, tk.expires_at \
+         FROM tokens tk \
+         JOIN tenants te ON te.id = tk.tenant_id \
+         WHERE tk.token_hash = $1 \
+           AND te.status = 'active' \
+           AND tk.revoked_at IS NULL \
+           AND (tk.expires_at IS NULL OR tk.expires_at > now())",
+    )
+    .bind(hash.as_slice())
+    .fetch_optional(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("token lookup failed: {e}")))?
+    .ok_or_else(|| BrevityError::Unauthorized("invalid or revoked token".to_owned()))?;
+
+    let scopes_val: serde_json::Value = row.get("app_scopes");
+    let app_scopes: AppScope = serde_json::from_value(scopes_val)
+        .map_err(|e| BrevityError::Internal(format!("corrupt token app_scopes: {e}")))?;
+    let cap_strings: Vec<String> = row.get("capabilities");
+    let capabilities = cap_strings
+        .iter()
+        .map(|c| c.parse::<Capability>())
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let cached = CachedToken {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        user_id: row.get("user_id"),
+        agent_id: row.get("agent_id"),
+        app_scopes,
+        capabilities,
+        expires_at: row.get("expires_at"),
+    };
+    state.token_cache.insert(hash, cached.clone()).await;
+    Ok(cached)
 }
 
 #[derive(Debug, Deserialize)]

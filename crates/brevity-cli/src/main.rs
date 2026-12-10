@@ -58,6 +58,33 @@ enum Command {
         #[arg(long)]
         tenant: Option<String>,
     },
+    Db {
+        #[command(subcommand)]
+        action: DbAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum DbAction {
+    Schema {
+        app: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Query {
+        app: String,
+        sql: String,
+        #[arg(long)]
+        params: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Url {
+        #[arg(long)]
+        app: Option<String>,
+        #[arg(long, default_value_t = 5433)]
+        pg_port: u16,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -273,6 +300,51 @@ async fn main() -> Result<()> {
             let resp = client.request(Method::GET, &path, None, true).await?;
             println!("{}", serde_json::to_string_pretty(&resp)?);
         }
+        Command::Db { action } => match action {
+            DbAction::Schema { app, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/db/schema?tenant={t}"),
+                    None => format!("/v1/apps/{app}/db/schema"),
+                };
+                let resp = client.request(Method::GET, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            DbAction::Query {
+                app,
+                sql,
+                params,
+                tenant,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let parsed_params: serde_json::Value = match params {
+                    Some(raw) => serde_json::from_str(&raw)?,
+                    None => json!([]),
+                };
+                let path = match tenant {
+                    Some(t) => format!("/v1/apps/{app}/db/sql?tenant={t}"),
+                    None => format!("/v1/apps/{app}/db/sql"),
+                };
+                let resp = client
+                    .request(
+                        Method::POST,
+                        &path,
+                        Some(json!({ "sql": sql, "params": parsed_params })),
+                        true,
+                    )
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            DbAction::Url { app, pg_port } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let parsed = reqwest::Url::parse(&url)?;
+                let host = parsed.host_str().unwrap_or("127.0.0.1");
+                let db = app.unwrap_or_else(|| "brevity".to_owned());
+                println!("postgresql://brevity:{tok}@{host}:{pg_port}/{db}?sslmode=require");
+            }
+        },
     }
 
     Ok(())

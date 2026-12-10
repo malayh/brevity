@@ -468,7 +468,7 @@ Work is executed one requested phase at a time; do not combine or execute phases
   - `POST /v1/apps/apply` accepts `ResolvedManifest` JSON with `sql_file` inlined client-side by `brevity apply`. Runtime tokens derive tenant from the token; user and root sessions pass `?tenant=<slug>`.
   - `ResourceProvisioner` uses boxed `Send` futures (`BoxFuture`) on `Arc<dyn ResourceProvisioner>` in `AppState` to avoid extra async-trait proc-macro dependencies.
 
-### Phase 2 — DB Data Plane: Auto-CRUD REST, Raw SQL API & Direct Postgres Wire Proxy · deps: P1 · —
+### Phase 2 — DB Data Plane: Auto-CRUD REST, Raw SQL API & Direct Postgres Wire Proxy · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevityd/src/db/roles.rs`: effective role resolver (`u_<tid>_<app>_{ro|rw}`, `u_<tid>__all_{ro|rw}`, and idempotent content-addressed multi-app `u_<tid>_s_<blake3_16hex>` creation) + bounded LRU `PgPool` cache keyed by `(tenant_uid, role_name)`.
@@ -483,12 +483,15 @@ Work is executed one requested phase at a time; do not combine or execute phases
     - Cross-app SQL join via `/v1/db/sql` succeeds for a token with `apps = ["crm", "billing"]` and fails with Postgres `42501 permission denied` for a `crm`-only token (including attempting `RESET ROLE` or `SET ROLE` escalation — both fail!).
     - Real `tokio-postgres` / `psql` client connects over TLS to `:5433` using `brv_...` token, executes `SELECT` + `INSERT`, fails `DROP TABLE` (`db:migrate` not held), and gets disconnected when the token is revoked.
 - **Checklist:**
-  - [ ] Effective role resolver + content-addressed multi-app `u_*_s_*` roles + bounded LRU pool
-  - [ ] `pg_catalog` introspector + `schema_version` cache invalidation
-  - [ ] Auto-CRUD REST endpoints + guarded `PATCH`/`DELETE`
-  - [ ] Parameterized raw SQL endpoints (`/v1/apps/{app}/db/sql`, `/v1/db/sql`) + actor GUCs
-  - [ ] TLS Postgres wire startup splicer (`:5433`) + `CancelRequest` + revocation termination
-  - [ ] CLI `brevity db` commands & `p2_db_dataplane` integration tests passing
+  - [x] Effective role resolver + content-addressed multi-app `u_*_s_*` roles + bounded LRU pool
+  - [x] `pg_catalog` introspector + `schema_version` cache invalidation
+  - [x] Auto-CRUD REST endpoints + guarded `PATCH`/`DELETE`
+  - [x] Parameterized raw SQL endpoints (`/v1/apps/{app}/db/sql`, `/v1/db/sql`) + actor GUCs
+  - [x] TLS Postgres wire startup splicer (`:5433`) + `CancelRequest` + revocation termination
+  - [x] CLI `brevity db` commands & `p2_db_dataplane` integration tests passing
+- **Implementation notes:**
+  - REST Auto-CRUD binds JSON values via `$n::text::<format_type>` and returns rows via Postgres `to_jsonb(...)` so all Postgres column types (including `uuid`, `jsonb`, `timestamptz`, `vector`) work uniformly without manual per-type serialization.
+  - PG wire proxy implements RFC 5802 SCRAM-SHA-256 upstream authentication directly for Postgres 16 compatibility and generates self-signed dev TLS certs via `rcgen` when `BREVITY_TLS_CERT`/`BREVITY_TLS_KEY` are unset.
 
 ### Phase 3 — Blob Data Plane: HTTP Blob API & S3-Compatible SigV4 Gateway · deps: P1 · —
 
