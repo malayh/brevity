@@ -74,6 +74,7 @@ services:
       BREVITY_PG_BIN_DIR: /usr/lib/postgresql/16/bin
       BREVITY_ROOT_KEY: ${BREVITY_ROOT_KEY:-dev-root-key-change-me}
       BREVITY_MASTER_KEY: ${BREVITY_MASTER_KEY:-000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f}
+      BREVITY_CORS_ORIGINS: ${BREVITY_CORS_ORIGINS:-http://localhost:6623,http://127.0.0.1:6623}
       RUST_LOG: ${RUST_LOG:-brevityd=info,tower_http=info}
     ports:
       - "127.0.0.1:8080:8080"
@@ -88,6 +89,24 @@ services:
       interval: 3s
       timeout: 5s
       retries: 20
+
+  ui:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    depends_on:
+      brevityd:
+        condition: service_healthy
+    environment:
+      PORT: "6623"
+      BREVITY_API_URL: ${BREVITY_API_URL:-http://127.0.0.1:8080}
+    ports:
+      - "127.0.0.1:6623:6623"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:6623/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
 
   agent:
     profiles: ["demo"]

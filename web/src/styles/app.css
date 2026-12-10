@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --color-canvas: var(--brv-canvas);
+  --color-surface: var(--brv-surface);
+  --color-raised: var(--brv-raised);
+  --color-overlay: var(--brv-overlay);
+  --color-fg: var(--brv-fg);
+  --color-fg-secondary: var(--brv-fg-secondary);
+  --color-fg-muted: var(--brv-fg-muted);
+  --color-line: var(--brv-line);
+  --color-line-subtle: var(--brv-line-subtle);
+  --color-line-strong: var(--brv-line-strong);
+  --color-brand: var(--brv-brand);
+  --color-brand-hover: var(--brv-brand-hover);
+  --color-brand-fg: var(--brv-brand-fg);
+  --color-fg-on-brand: var(--brv-fg-on-brand);
+  --color-brand-subtle: var(--brv-brand-subtle);
+  --color-brand-border: var(--brv-brand-border);
+  --color-hover: var(--brv-hover);
+  --color-selected: var(--brv-selected);
+  --color-ok: var(--brv-ok);
+  --color-warn: var(--brv-warn);
+  --color-error: var(--brv-error);
+  --color-info: var(--brv-info);
+  --color-editor: var(--brv-editor-bg);
+}
+
+:root {
+  color-scheme: dark;
+  --brv-canvas: oklch(0.185 0.006 205);
+  --brv-surface: oklch(0.218 0.006 205);
+  --brv-raised: oklch(0.252 0.007 205);
+  --brv-overlay: oklch(0.285 0.008 205);
+  --brv-backdrop: oklch(0.1 0.006 205 / 0.65);
+  --brv-hover: color-mix(in oklab, var(--brv-fg) 5.5%, transparent);
+  --brv-selected: color-mix(in oklab, var(--brv-brand) 14%, transparent);
+  --brv-line-subtle: color-mix(in oklab, var(--brv-fg) 6.5%, transparent);
+  --brv-line: color-mix(in oklab, var(--brv-fg) 11%, transparent);
+  --brv-line-strong: color-mix(in oklab, var(--brv-fg) 19%, transparent);
+  --brv-fg: #f1f3f1;
+  --brv-fg-secondary: oklch(0.8 0.008 205);
+  --brv-fg-muted: oklch(0.65 0.009 205);
+  --brv-brand: #2dd4bf;
+  --brv-brand-hover: #5eead4;
+  --brv-brand-fg: #2dd4bf;
+  --brv-fg-on-brand: #052220;
+  --brv-brand-subtle: color-mix(in oklab, var(--brv-brand) 14%, transparent);
+  --brv-brand-border: color-mix(in oklab, var(--brv-brand) 42%, transparent);
+  --brv-ok: oklch(0.79 0.14 155);
+  --brv-warn: #f6b74b;
+  --brv-error: oklch(0.75 0.17 28);
+  --brv-info: oklch(0.78 0.12 245);
+  --brv-editor-bg: oklch(0.165 0.006 205);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --brv-canvas: oklch(0.972 0.003 195);
+  --brv-surface: #ffffff;
+  --brv-raised: oklch(0.955 0.004 195);
+  --brv-overlay: #ffffff;
+  --brv-backdrop: oklch(0.2 0.008 205 / 0.36);
+  --brv-hover: color-mix(in oklab, var(--brv-fg) 4.5%, transparent);
+  --brv-selected: color-mix(in oklab, var(--brv-brand) 11%, transparent);
+  --brv-line-subtle: color-mix(in oklab, var(--brv-fg) 7%, transparent);
+  --brv-line: color-mix(in oklab, var(--brv-fg) 12%, transparent);
+  --brv-line-strong: color-mix(in oklab, var(--brv-fg) 22%, transparent);
+  --brv-fg: oklch(0.2 0.008 210);
+  --brv-fg-secondary: oklch(0.4 0.01 210);
+  --brv-fg-muted: oklch(0.53 0.01 210);
+  --brv-brand: #0d9488;
+  --brv-brand-hover: #0f766e;
+  --brv-brand-fg: #0f766e;
+  --brv-fg-on-brand: #ffffff;
+  --brv-brand-subtle: color-mix(in oklab, var(--brv-brand) 11%, transparent);
+  --brv-brand-border: color-mix(in oklab, var(--brv-brand) 36%, transparent);
+  --brv-ok: oklch(0.47 0.14 155);
+  --brv-warn: oklch(0.54 0.15 65);
+  --brv-error: oklch(0.52 0.2 27);
+  --brv-info: oklch(0.48 0.15 248);
+  --brv-editor-bg: oklch(0.985 0.002 195);
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--brv-canvas);
+  color: var(--brv-fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 19px;
+  -webkit-font-smoothing: antialiased;
+}
