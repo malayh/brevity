@@ -117,6 +117,21 @@ brevity fs put crm imports/sample.txt sample.txt
 brevity fs cat crm imports/sample.txt
 ```
 
+## 5. Open the Tenant Web UI (port `6623`)
+
+`docker compose up -d --build` also starts the `ui` container on `http://127.0.0.1:6623` (served by Node without Nginx; `brevityd` allows cross-origin requests via `BREVITY_CORS_ORIGINS`).
+
+Create a tenant user and sign in at `http://127.0.0.1:6623`:
+
+```bash
+curl -sf -X POST http://127.0.0.1:8080/v1/tenants/acme/users \
+  -H "Authorization: Bearer dev-root-key-change-me" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"priya@acme.dev","password":"password123","role":"owner"}'
+```
+
+Inside the Tenant UI you can browse and edit app files in Monaco, inspect read-only blobs with presigned links, and manage database tables across Grid, List, Kanban, Gallery, Calendar, Form, SQL Console, and Schema ERD views.
+
 ## Local Rust development mode
 
 To run `brevityd` directly with `cargo run` instead of inside Docker, start only Postgres and MinIO:

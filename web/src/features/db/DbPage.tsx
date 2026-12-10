@@ -40,9 +40,12 @@ import {
 } from "./api";
 import { CrossSurfaceModal } from "./CrossSurfaceModal";
 import { exportRowsCsv, exportRowsJson, ImportModal } from "./CsvModal";
+import { CalendarView, FormView, GalleryView, KanbanView, ListView } from "./ExtraViews";
 import { cleanFilterGroup, countFilterConditions, FilterBuilder } from "./FilterBuilder";
 import { GridView } from "./GridView";
 import { RecordDrawer } from "./RecordDrawer";
+import { SchemaErdView } from "./SchemaErdView";
+import { SqlConsole } from "./SqlConsole";
 import type {
   AggregateFn,
   AggregateSpec,
@@ -438,10 +441,23 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
-          {section === "sql" || section === "schema" ? (
-            <div className="grid flex-1 place-items-center text-xs text-fg-muted">
-              {section === "sql" ? "SQL Console (Phase 7)" : "Schema ERD (Phase 7)"}
-            </div>
+          {section === "sql" ? (
+            <SqlConsole tenant={tenant} app={app} defaultTable={activeTable?.name} />
+          ) : section === "schema" ? (
+            catalog ? (
+              <SchemaErdView
+                tenant={tenant}
+                app={app}
+                catalog={catalog}
+                onJumpTable={(tableName) =>
+                  navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(tableName)}`)
+                }
+              />
+            ) : (
+              <div className="grid flex-1 place-items-center text-xs text-fg-muted">
+                Loading schema...
+              </div>
+            )
           ) : !activeTable || !catalog ? (
             <div className="grid flex-1 place-items-center p-6 text-center text-xs text-fg-muted">
               {schemaQuery.isLoading ? "Introspecting schema..." : "No tables found in this app schema."}
@@ -736,10 +752,53 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                     void persistActiveViewPatch({ aggregations: next });
                   }}
                 />
+              ) : viewMode === "list" ? (
+                <ListView
+                  table={activeTable}
+                  rows={rows}
+                  config={activeView?.config ?? {}}
+                  onOpenDrawer={(r) => setDrawerState({ isNew: false, row: r })}
+                />
+              ) : viewMode === "kanban" ? (
+                <KanbanView
+                  tenant={tenant}
+                  app={app}
+                  table={activeTable}
+                  rows={rows}
+                  config={activeView?.config ?? {}}
+                  onOpenDrawer={(r) => setDrawerState({ isNew: false, row: r })}
+                  onChanged={refreshData}
+                  onAddCardInLane={(colName, laneVal) =>
+                    setDrawerState({ isNew: true, row: { [colName]: laneVal } })
+                  }
+                />
+              ) : viewMode === "gallery" ? (
+                <GalleryView
+                  tenant={tenant}
+                  app={app}
+                  table={activeTable}
+                  rows={rows}
+                  config={activeView?.config ?? {}}
+                  onOpenDrawer={(r) => setDrawerState({ isNew: false, row: r })}
+                />
+              ) : viewMode === "calendar" ? (
+                <CalendarView
+                  tenant={tenant}
+                  app={app}
+                  table={activeTable}
+                  rows={rows}
+                  config={activeView?.config ?? {}}
+                  onOpenDrawer={(r) => setDrawerState({ isNew: false, row: r })}
+                  onChanged={refreshData}
+                />
               ) : (
-                <div className="grid flex-1 place-items-center text-xs text-fg-muted">
-                  {viewMode} view renderer lands in Phase 7.
-                </div>
+                <FormView
+                  tenant={tenant}
+                  app={app}
+                  table={activeTable}
+                  config={activeView?.config ?? {}}
+                  onSubmitted={refreshData}
+                />
               )}
 
               {viewMode !== "form" && (

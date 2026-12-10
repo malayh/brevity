@@ -18,16 +18,20 @@ Brevity owns storage, tenancy isolation, capability tokens, migrations, and audi
 | TLS Postgres Wire Proxy | `5433` | Direct `psql` / `psycopg` / `pgx` / `sqlx` connections using capability tokens |
 | S3 SigV4 Gateway | `9001` | Path-style S3 endpoint for `aws` CLI, `boto3`, and `aws-sdk-s3` |
 | gRPC `FsService` | `50051` | POSIX filesystem transport for `brevity mount` |
+| Tenant Web UI | `6623` | React + Tailwind browser UI for tenant users (Files + Monaco editor, read-only Blobs, Database Studio) |
 
 ## Quickstart (Docker Compose)
 
-Start the full server stack (`minio`, `minio-init`, `postgres`, and `brevityd`):
+Start the full server stack (`minio`, `minio-init`, `postgres`, `brevityd`, and `ui`):
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
 curl -sf http://127.0.0.1:8080/healthz
+curl -sf http://127.0.0.1:6623/healthz
 ```
+
+Open the Tenant Web UI at `http://127.0.0.1:6623` and sign in with any tenant user account (admin accounts have no web UI).
 
 Expected health response:
 
