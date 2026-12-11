@@ -75,12 +75,20 @@ fi
 tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "${TMP_DIR}"
 mkdir -p "${INSTALL_DIR}"
 STAGE="${TMP_DIR}/brevity-${VERSION}-${TARGET}"
-cp "${STAGE}/brevity" "${INSTALL_DIR}/brevity"
-chmod 755 "${INSTALL_DIR}/brevity"
+
+install_bin() {
+  src="$1"
+  name="$2"
+  tmp="${INSTALL_DIR}/.${name}.tmp.$$"
+  cp "$src" "$tmp"
+  chmod 755 "$tmp"
+  mv -f "$tmp" "${INSTALL_DIR}/${name}"
+}
+
+install_bin "${STAGE}/brevity" "brevity"
 
 if [ "${BREVITY_INSTALL_SERVER:-0}" = "1" ] && [ -f "${STAGE}/brevityd" ]; then
-  cp "${STAGE}/brevityd" "${INSTALL_DIR}/brevityd"
-  chmod 755 "${INSTALL_DIR}/brevityd"
+  install_bin "${STAGE}/brevityd" "brevityd"
 fi
 
 echo "Installed brevity ${VERSION} to ${INSTALL_DIR}/brevity"
