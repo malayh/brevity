@@ -40,7 +40,16 @@ import {
   type MachineLeaseView,
 } from "./api";
 
-const ALL_CAPS = ["fs", "exec", "pty", "net", "browser", "screen", "clipboard"];
+const ALL_CAPS = [
+  "machine:read",
+  "machine:fs:read",
+  "machine:fs:write",
+  "machine:exec",
+  "machine:tunnel",
+  "machine:screen:read",
+  "machine:screen:control",
+  "machine:clipboard",
+];
 
 export function OverviewTab({
   tenant,

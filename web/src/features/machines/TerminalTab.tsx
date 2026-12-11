@@ -33,8 +33,8 @@ export function TerminalTab({
 }) {
   const { theme } = useTheme();
   const online = detail.status === "online";
-  const hasPty = detail.offered_capabilities.includes("pty");
-  const hasExec = detail.offered_capabilities.includes("exec");
+  const hasExec = detail.offered_capabilities.includes("machine:exec");
+  const hasPty = hasExec;
 
   const [mode, setMode] = useState<"pty" | "exec">(hasPty ? "pty" : "exec");
   const [cwdChoice, setCwdChoice] = useState<string>(DEFAULT_CWD);
@@ -247,8 +247,8 @@ export function TerminalTab({
   if (!hasPty && !hasExec) {
     return (
       <div className="grid flex-1 place-items-center p-6 text-xs text-fg-muted">
-        This machine does not advertise <code className="mx-1 font-mono">pty</code> or{" "}
-        <code className="mx-1 font-mono">exec</code> in <code className="mx-1 font-mono">machine.toml</code>.
+        This machine does not advertise <code className="mx-1 font-mono">machine:exec</code> in{" "}
+        <code className="mx-1 font-mono">machine.toml</code>.
       </div>
     );
   }

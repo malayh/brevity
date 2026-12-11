@@ -24,13 +24,13 @@ export function ServicesTab({
   const [browserState, setBrowserState] = useState<BrowserEnsureResponse | null>(null);
 
   const online = detail.status === "online";
-  const hasBrowser = detail.offered_capabilities.includes("browser");
+  const hasBrowser = detail.services.some((s) => s.name === "cdp" && s.builtin);
   const serviceFlags = detail.services.map((s) => `--services ${s.name}`).join(" ");
   const attachCmd = `brevity machine attach ${detail.slug} --mount /tmp/${detail.slug} ${serviceFlags} --lease 300`.replace(
     /\s+/g,
     " ",
   );
-  const browserCmd = `brevity machine browser ${detail.slug} --listen 127.0.0.1:9222`;
+  const browserCmd = `brevity machine browser ${detail.slug} --local-port 9222`;
 
   const copyText = (text: string, label: string) => {
     void navigator.clipboard?.writeText(text);

@@ -279,3 +279,17 @@ grpc.brevity.example.com {
 ```
 
 Both `brevityd` and `brevity machine daemon` send `20s` HTTP/2 keepalive pings and application heartbeats to survive NAT and proxy idle timeouts.
+
+## Tenant Web UI
+
+The Tenant Web UI (`http://127.0.0.1:6623`) uses a tenant-first layout with five top-level surfaces: `Overview`, `Files`, `Blobs`, `Database`, and `Machines`. `Files`, `Blobs`, `Database`, and `Overview` show all resources in the selected tenant and provide a multi-select app filter in the upper bar.
+
+The `Machines` surface provides browser controls for the connected fleet:
+
+- **Fleet list and liveness:** Lists all tenant machines with live status, OS and architecture, app scope, tags, search, and one-click `Ping`.
+- **Join tokens:** Lets human tenant users create, copy, and revoke `brv_join_` tokens with `max_uses`, expiry, app scope, `ephemeral_only`, and forced tags.
+- **Overview and leases:** Shows machine metadata, offered capabilities, active surface leases (`Acquire`, `Release`, and tenant-owner `Force release`), recent machine audit events, and machine revoke.
+- **Terminal:** Opens a live interactive PTY shell over a single-use WebSocket ticket (`POST /v1/machines/{machine}/ws-ticket`) and supports streaming one-shot NDJSON `Exec`.
+- **Remote Files:** Browses declared `fs.roots` with `[RW]` and `[RO]` badges and blocks writes on `RO` roots. Edits text files in Monaco with `ETag` validation and uses signed temporary URLs for media preview and downloads.
+- **Screen and Clipboard:** Probes `GET /screen/info` and opens Live VNC in `View-Only` mode until the user activates `Control`. Sends Snapshot clicks and keys, and reads or writes the remote clipboard.
+- **Services and Browser:** Shows declared TCP and Unix services with ready-to-copy `brevity machine tunnel` and `attach` commands. Calls `POST /browser/ensure` to start or inspect remote Chrome DevTools Protocol (CDP).

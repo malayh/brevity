@@ -38,10 +38,11 @@ import {
 import { JoinTokensPanel, MintJoinTokenModal } from "./JoinTokensPanel";
 import { MachineFilesTab } from "./MachineFilesTab";
 import { OverviewTab } from "./OverviewTab";
+import { ScreenTab } from "./ScreenTab";
 import { ServicesTab } from "./ServicesTab";
 import { TerminalTab } from "./TerminalTab";
 
-type MachineTabId = "overview" | "terminal" | "files" | "services";
+type MachineTabId = "overview" | "terminal" | "files" | "screen" | "services";
 
 export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) {
   const { tenant = "", machine: routeMachine = "", tab: routeTab = "overview" } = useParams();
@@ -117,7 +118,10 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
         : filteredMachines[0]?.slug ?? "";
 
   const activeTab: MachineTabId =
-    routeTab === "terminal" || routeTab === "files" || routeTab === "services"
+    routeTab === "terminal" ||
+    routeTab === "files" ||
+    routeTab === "screen" ||
+    routeTab === "services"
       ? routeTab
       : "overview";
 
@@ -163,6 +167,7 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
     { id: "overview", label: "Overview & Leases", icon: <Server className="h-3.5 w-3.5" /> },
     { id: "terminal", label: "Terminal", icon: <Terminal className="h-3.5 w-3.5" /> },
     { id: "files", label: "Remote Files", icon: <FolderTree className="h-3.5 w-3.5" /> },
+    { id: "screen", label: "Screen & Clipboard", icon: <Monitor className="h-3.5 w-3.5" /> },
     { id: "services", label: "Services & Browser", icon: <Network className="h-3.5 w-3.5" /> },
   ];
 
@@ -401,6 +406,8 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
                 <TerminalTab tenant={tenant} detail={detail} />
               ) : activeTab === "files" ? (
                 <MachineFilesTab tenant={tenant} detail={detail} />
+              ) : activeTab === "screen" ? (
+                <ScreenTab tenant={tenant} detail={detail} />
               ) : activeTab === "services" ? (
                 <ServicesTab tenant={tenant} detail={detail} />
               ) : (

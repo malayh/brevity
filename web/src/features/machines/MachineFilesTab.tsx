@@ -57,7 +57,8 @@ export function MachineFilesTab({
   const uploadRef = useRef<HTMLInputElement>(null);
 
   const online = detail.status === "online";
-  const hasFs = detail.offered_capabilities.includes("fs") && detail.fs_roots.length > 0;
+  const hasFs =
+    detail.offered_capabilities.includes("machine:fs:read") && detail.fs_roots.length > 0;
   const [rootName, setRootName] = useState(detail.fs_roots[0]?.name ?? "");
   const [subDir, setSubDir] = useState("");
   const [search, setSearch] = useState("");
@@ -77,17 +78,20 @@ export function MachineFilesTab({
   }, [detail.slug, detail.fs_roots]);
 
   const activeRoot = detail.fs_roots.find((r) => r.name === rootName) ?? detail.fs_roots[0];
+  const isDirectRoot = detail.fs_roots.length === 1 && detail.fs_roots[0].name === "root";
   const readOnly = Boolean(activeRoot?.read_only);
   const currentPath = activeRoot
-    ? subDir
-      ? `${activeRoot.name}/${subDir}`
-      : activeRoot.name
+    ? isDirectRoot
+      ? subDir
+      : subDir
+        ? `${activeRoot.name}/${subDir}`
+        : activeRoot.name
     : "";
 
   const dirQuery = useQuery({
     queryKey: ["machine-fs", "list", tenant, detail.slug, currentPath],
     queryFn: () => listMachineFsApi(tenant, detail.slug, currentPath),
-    enabled: Boolean(online && hasFs && currentPath),
+    enabled: Boolean(online && hasFs && activeRoot),
   });
 
   const entries = useMemo(() => {
@@ -110,7 +114,7 @@ export function MachineFilesTab({
   const joinPath = (base: string, name: string) => (base ? `${base}/${name}` : name);
 
   const handleUpload = async (fileList: FileList | File[]) => {
-    if (readOnly || !currentPath) return;
+    if (readOnly || !activeRoot) return;
     const files = Array.from(fileList);
     let ok = 0;
     for (const file of files) {
@@ -215,7 +219,7 @@ export function MachineFilesTab({
               onClick={() => setSubDir("")}
               className={crumbs.length === 0 ? "font-semibold text-fg" : ""}
             >
-              /{activeRoot.name}
+              {isDirectRoot ? "/" : `/${activeRoot.name}`}
             </Button>
             {crumbs.map((seg, idx) => {
               const target = crumbs.slice(0, idx + 1).join("/");

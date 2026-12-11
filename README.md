@@ -25,7 +25,7 @@ Brevity owns storage, tenancy isolation, capability tokens, migrations, and audi
 | TLS Postgres Wire Proxy | `5433` | Direct `psql` / `psycopg` / `pgx` / `sqlx` connections using capability tokens |
 | S3 SigV4 Gateway | `9001` | Path-style S3 endpoint for `aws` CLI, `boto3`, and `aws-sdk-s3` |
 | gRPC `FsService` & `MachineService` | `50051` | POSIX filesystem transport for `brevity mount` and reverse tunnel for `brevity machine daemon` |
-| Tenant Web UI | `6623` | React + Tailwind browser UI for tenant users (Files + Monaco editor, read-only Blobs, Database Studio) |
+| Tenant Web UI | `6623` | React + Tailwind tenant-first UI (`Overview`, `Files` + Monaco, read-only `Blobs`, multi-schema `Database` Studio, and `Machines` fleet with PTY, remote files, VNC, and leases) |
 
 ## Quickstart (Docker Compose)
 
