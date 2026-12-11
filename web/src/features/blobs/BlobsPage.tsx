@@ -21,6 +21,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { MarkdownPreview, isMarkdownPath } from "@/components/MarkdownPreview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -51,7 +52,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { getAppApi } from "@/lib/api";
+import { getTenantCatalogApi } from "@/lib/api";
 import {
   classifyFile,
   formatBytes,
@@ -75,20 +76,48 @@ const LazyMonaco = lazy(() =>
 );
 
 export function BlobsPage() {
-  const { tenant = "", app = "", bucket: routeBucket, "*": splat = "" } = useParams();
+  const { tenant = "", app: routeApp = "", bucket: routeBucket, "*": splat = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const appQuery = useQuery({
-    queryKey: ["app", tenant, app],
-    queryFn: () => getAppApi(tenant, app),
-    enabled: Boolean(tenant && app),
+  const catalogQuery = useQuery({
+    queryKey: ["tenant", "catalog", tenant],
+    queryFn: () => getTenantCatalogApi(tenant),
+    enabled: Boolean(tenant),
+    staleTime: 30_000,
   });
 
-  const buckets = appQuery.data?.buckets ?? [];
-  const activeBucket = routeBucket || buckets[0]?.name || "";
+  const allCatalogApps = catalogQuery.data?.apps ?? [];
+  const allAppSummaries = useMemo(() => allCatalogApps.map((a) => a.app), [allCatalogApps]);
+  const allAppSlugs = useMemo(() => allAppSummaries.map((a) => a.slug), [allAppSummaries]);
+  const { selected: selectedApps, setSelected: setSelectedApps, matches: appMatches, querySuffix } =
+    useAppFilter(allAppSlugs);
+
+  const visibleGroups = useMemo(
+    () => allCatalogApps.filter((entry) => appMatches(entry.app.slug)),
+    [allCatalogApps, appMatches],
+  );
+
+  const resolvedTarget = useMemo(() => {
+    if (routeApp && routeBucket) {
+      return { app: routeApp, bucket: routeBucket };
+    }
+    if (routeApp) {
+      const matchApp = allCatalogApps.find((e) => e.app.slug === routeApp);
+      if (matchApp && matchApp.buckets[0]) {
+        return { app: routeApp, bucket: matchApp.buckets[0].name };
+      }
+    }
+    for (const g of visibleGroups) {
+      if (g.buckets[0]) return { app: g.app.slug, bucket: g.buckets[0].name };
+    }
+    return { app: routeApp, bucket: "" };
+  }, [routeApp, routeBucket, allCatalogApps, visibleGroups]);
+
+  const activeApp = resolvedTarget.app;
+  const activeBucket = resolvedTarget.bucket;
   const cleanPrefix = splat ? `${splat.replace(/^\/+|\/+$/g, "")}/` : "";
 
   const [selectedObj, setSelectedObj] = useState<BlobObject | null>(null);
@@ -102,14 +131,14 @@ export function BlobsPage() {
   const [presignKey, setPresignKey] = useState<string | null>(null);
 
   const listQuery = useQuery({
-    queryKey: ["blobs", "list", tenant, app, activeBucket, cleanPrefix],
+    queryKey: ["blobs", "list", tenant, activeApp, activeBucket, cleanPrefix],
     queryFn: () =>
-      listBlobsApi(tenant, app, activeBucket, {
+      listBlobsApi(tenant, activeApp, activeBucket, {
         prefix: cleanPrefix || undefined,
         delimiter: "/",
         limit: 200,
       }),
-    enabled: Boolean(tenant && app && activeBucket),
+    enabled: Boolean(tenant && activeApp && activeBucket),
   });
 
   useEffect(() => {
@@ -117,7 +146,7 @@ export function BlobsPage() {
     setExtraPrefixes([]);
     setCheckedKeys(new Set());
     setNextCursor(listQuery.data?.next_cursor ?? null);
-  }, [listQuery.data, activeBucket, cleanPrefix]);
+  }, [listQuery.data, activeApp, activeBucket, cleanPrefix]);
 
   const allPrefixes = useMemo(() => {
     const set = new Set([...(listQuery.data?.common_prefixes ?? []), ...extraPrefixes]);
@@ -134,27 +163,26 @@ export function BlobsPage() {
     return [...map.values()].filter((o) => !q || o.key.toLowerCase().includes(q));
   }, [listQuery.data, extraObjects, cleanPrefix, search]);
 
-  const navigateBucketPrefix = (bucketName: string, nextPrefix = "") => {
+  const navigateBucketPrefix = (targetApp: string, bucketName: string, nextPrefix = "") => {
     const clean = nextPrefix.replace(/^\/+|\/+$/g, "");
     setSelectedObj(null);
-    navigate(
-      clean
-        ? `/${tenant}/${app}/blobs/${encodeURIComponent(bucketName)}/${clean}`
-        : `/${tenant}/${app}/blobs/${encodeURIComponent(bucketName)}`,
-    );
+    const base = clean
+      ? `/${tenant}/blobs/${encodeURIComponent(targetApp)}/${encodeURIComponent(bucketName)}/${clean}`
+      : `/${tenant}/blobs/${encodeURIComponent(targetApp)}/${encodeURIComponent(bucketName)}`;
+    navigate(`${base}${querySuffix}`);
   };
 
   const refreshList = async () => {
     await queryClient.invalidateQueries({
-      queryKey: ["blobs", "list", tenant, app, activeBucket, cleanPrefix],
+      queryKey: ["blobs", "list", tenant, activeApp, activeBucket, cleanPrefix],
     });
   };
 
   const handleLoadMore = async () => {
-    if (!nextCursor || loadingMore) return;
+    if (!nextCursor || loadingMore || !activeApp || !activeBucket) return;
     setLoadingMore(true);
     try {
-      const page = await listBlobsApi(tenant, app, activeBucket, {
+      const page = await listBlobsApi(tenant, activeApp, activeBucket, {
         prefix: cleanPrefix || undefined,
         delimiter: "/",
         cursor: nextCursor,
@@ -171,14 +199,14 @@ export function BlobsPage() {
   };
 
   const handleUpload = async (fileList: FileList | File[]) => {
-    if (!activeBucket) return;
+    if (!activeApp || !activeBucket) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
     let ok = 0;
     for (const file of files) {
       const key = `${cleanPrefix}${file.name}`;
       try {
-        await putBlobApi(tenant, app, activeBucket, key, file);
+        await putBlobApi(tenant, activeApp, activeBucket, key, file);
         ok += 1;
       } catch (err) {
         toast.push(
@@ -194,9 +222,9 @@ export function BlobsPage() {
   };
 
   const handleDeleteKeys = async (keys: string[]) => {
-    if (!activeBucket || keys.length === 0) return;
+    if (!activeApp || !activeBucket || keys.length === 0) return;
     for (const k of keys) {
-      await deleteBlobApi(tenant, app, activeBucket, k);
+      await deleteBlobApi(tenant, activeApp, activeBucket, k);
       if (selectedObj?.key === k) setSelectedObj(null);
     }
     setCheckedKeys(new Set());
@@ -214,9 +242,17 @@ export function BlobsPage() {
             <Archive className="h-4 w-4 text-brand-fg" />
             Blob Storage
           </span>
-          {activeBucket && (
+          {activeApp && activeBucket && (
             <nav className="flex flex-wrap items-center gap-1 text-xs text-fg-secondary" aria-label="Prefix">
-              <Button variant="ghost" size="xs" onClick={() => navigateBucketPrefix(activeBucket, "")}>
+              <Badge variant="neutral" className="font-mono">
+                {activeApp}
+              </Badge>
+              <ChevronRight className="h-3 w-3 text-fg-muted" />
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => navigateBucketPrefix(activeApp, activeBucket, "")}
+              >
                 {activeBucket}
               </Button>
               {crumbs.map((seg, idx) => {
@@ -227,7 +263,7 @@ export function BlobsPage() {
                     <Button
                       variant="ghost"
                       size="xs"
-                      onClick={() => navigateBucketPrefix(activeBucket, target)}
+                      onClick={() => navigateBucketPrefix(activeApp, activeBucket, target)}
                       className={idx === crumbs.length - 1 ? "font-semibold text-fg" : ""}
                     >
                       {seg}
@@ -244,12 +280,17 @@ export function BlobsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {activeBucket && (
+          <AppFilterDropdown
+            apps={allAppSummaries}
+            selected={selectedApps}
+            onChange={setSelectedApps}
+          />
+          {activeApp && activeBucket && (
             <Button
               variant="secondary"
               size="sm"
               onClick={() => {
-                const uri = `s3://${s3VirtualBucket(app, activeBucket)}/${cleanPrefix}`;
+                const uri = `s3://${s3VirtualBucket(activeApp, activeBucket)}/${cleanPrefix}`;
                 void navigator.clipboard?.writeText(uri);
                 toast.push(`Copied ${uri}`);
               }}
@@ -261,7 +302,7 @@ export function BlobsPage() {
           <Button
             variant="default"
             size="sm"
-            disabled={!activeBucket}
+            disabled={!activeApp || !activeBucket}
             onClick={() => uploadInputRef.current?.click()}
           >
             <Upload />
@@ -310,41 +351,54 @@ export function BlobsPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[196px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[224px]">
+        <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[210px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[236px]">
           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            App buckets
+            Buckets by app
           </div>
-          {buckets.length === 0 ? (
-            <div className="px-2 py-3 text-xs text-fg-muted">No buckets declared in manifest.</div>
+          {visibleGroups.every((g) => g.buckets.length === 0) ? (
+            <div className="px-2 py-3 text-xs text-fg-muted">No buckets declared in tenant apps.</div>
           ) : (
-            buckets.map((b) => {
-              const isAct = b.name === activeBucket;
-              return (
-                <button
-                  key={b.name}
-                  type="button"
-                  onClick={() => navigateBucketPrefix(b.name, "")}
-                  className={cn(
-                    "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                    isAct
-                      ? "bg-selected font-medium text-fg"
-                      : "text-fg-secondary hover:bg-hover hover:text-fg",
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <Archive className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")} />
-                    <span className="truncate">{b.name}</span>
-                  </span>
-                  {b.public_read && <Badge variant="warn">pub</Badge>}
-                </button>
-              );
-            })
+            <div className="mt-1 flex flex-col gap-3">
+              {visibleGroups
+                .filter((g) => g.buckets.length > 0)
+                .map((g) => (
+                  <div key={g.app.id} className="flex flex-col gap-0.5">
+                    <div className="px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+                      {g.app.slug}
+                    </div>
+                    {g.buckets.map((b) => {
+                      const isAct = g.app.slug === activeApp && b.name === activeBucket;
+                      return (
+                        <button
+                          key={`${g.app.slug}:${b.name}`}
+                          type="button"
+                          onClick={() => navigateBucketPrefix(g.app.slug, b.name, "")}
+                          className={cn(
+                            "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+                            isAct
+                              ? "bg-selected font-medium text-fg"
+                              : "text-fg-secondary hover:bg-hover hover:text-fg",
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Archive
+                              className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")}
+                            />
+                            <span className="truncate font-mono">{b.name}</span>
+                          </span>
+                          {b.public_read && <Badge variant="warn">pub</Badge>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+            </div>
           )}
-          {activeBucket && (
+          {activeApp && activeBucket && (
             <div className="mt-3 rounded-[6px] border border-line-subtle bg-raised p-2.5 text-[11px]">
               <div className="font-semibold text-fg">S3 virtual bucket</div>
               <div className="mt-0.5 break-all font-mono text-fg-secondary">
-                {s3VirtualBucket(app, activeBucket)}
+                {s3VirtualBucket(activeApp, activeBucket)}
               </div>
             </div>
           )}
@@ -394,7 +448,7 @@ export function BlobsPage() {
                   {allPrefixes.map((p) => (
                     <TableRow
                       key={p}
-                      onClick={() => navigateBucketPrefix(activeBucket, p)}
+                      onClick={() => navigateBucketPrefix(activeApp, activeBucket, p)}
                       className="cursor-pointer"
                     >
                       <TableCell />
@@ -483,7 +537,7 @@ export function BlobsPage() {
         <aside className="flex h-1/2 min-h-0 flex-col border-t border-line bg-surface min-[960px]:h-auto min-[960px]:w-[46%] min-[960px]:min-w-[300px] min-[960px]:border-t-0 min-[960px]:border-l xl:w-[44%] xl:min-w-[340px]">
           <BlobPreviewPane
             tenant={tenant}
-            app={app}
+            app={activeApp}
             bucket={activeBucket}
             obj={selectedObj}
             onPresign={(k) => setPresignKey(k)}
@@ -491,10 +545,10 @@ export function BlobsPage() {
         </aside>
       </div>
 
-      {presignKey && activeBucket && (
+      {presignKey && activeApp && activeBucket && (
         <PresignModal
           tenant={tenant}
-          app={app}
+          app={activeApp}
           bucket={activeBucket}
           objectKey={presignKey}
           onClose={() => setPresignKey(null)}

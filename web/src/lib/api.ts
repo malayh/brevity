@@ -227,6 +227,35 @@ export interface SchemaCatalog {
   tables: TableSchema[];
 }
 
+export interface TenantCatalogApp {
+  app: AppSummaryView;
+  buckets: AppBucketView[];
+  dirs: AppDirView[];
+  migrations: MigrationRecordView[];
+  tables: TableSchema[];
+}
+
+export interface TenantCatalogResponse {
+  tenant: {
+    id: string;
+    uid: string;
+    slug: string;
+  };
+  apps: TenantCatalogApp[];
+}
+
+export interface MachineSummaryView {
+  id: string;
+  slug: string;
+  status: string;
+  os: string;
+  arch: string;
+  ephemeral: boolean;
+  app_scopes: { mode: "all" } | { mode: "list"; apps: string[] };
+  tags: string[];
+  offered_capabilities: string[];
+}
+
 export interface AuditLogRow {
   id: number;
   ts: string;
@@ -276,6 +305,20 @@ export async function getSchemaApi(tenant: string, app: string) {
 export async function listAuditApi(tenant: string, limit = 15) {
   const { data } = await apiRequest<AuditLogRow[]>(`/v1/tenants/${encodeURIComponent(tenant)}/audit`, {
     query: { limit },
+  });
+  return data;
+}
+
+export async function getTenantCatalogApi(tenant: string) {
+  const { data } = await apiRequest<TenantCatalogResponse>(
+    `/v1/tenants/${encodeURIComponent(tenant)}/catalog`,
+  );
+  return data;
+}
+
+export async function listMachinesSummaryApi(tenant: string) {
+  const { data } = await apiRequest<MachineSummaryView[]>("/v1/machines", {
+    query: { tenant },
   });
   return data;
 }

@@ -39,7 +39,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getSchemaApi, listAuditApi, type ColumnSchema } from "@/lib/api";
+import { getSchemaApi, getTenantCatalogApi, listAuditApi, type ColumnSchema } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -76,11 +76,20 @@ const PAGE_SIZE = 100;
 const GROUP_OFF = "__off__";
 
 export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "schema" }) {
-  const { tenant = "", app = "", table: routeTable, viewId: routeViewId } = useParams();
+  const { tenant = "", app: routeApp = "", table: routeTable, viewId: routeViewId } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { me } = useAuth();
   const toast = useToast();
+
+  const tenantCatalogQuery = useQuery({
+    queryKey: ["tenant", "catalog", tenant],
+    queryFn: () => getTenantCatalogApi(tenant),
+    enabled: Boolean(tenant),
+    staleTime: 30_000,
+  });
+
+  const app = routeApp || tenantCatalogQuery.data?.apps[0]?.app.slug || "";
 
   const schemaQuery = useQuery({
     queryKey: ["schema", tenant, app],
@@ -350,7 +359,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               <button
                 key={t.name}
                 type="button"
-                onClick={() => navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(t.name)}`)}
+                onClick={() => navigate(`/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(t.name)}`)}
                 className={cn(
                   "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                   isAct
@@ -384,7 +393,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}`)}
+                onClick={() => navigate(`/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}`)}
                 className={cn(
                   "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                   section === "tables" && !activeView
@@ -403,7 +412,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}`,
+                          `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}`,
                         )
                       }
                       className={cn(
@@ -438,7 +447,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           </div>
           <button
             type="button"
-            onClick={() => navigate(`/${tenant}/${app}/db/sql`)}
+            onClick={() => navigate(`/${tenant}/db/sql`)}
             className={cn(
               "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
               section === "sql"
@@ -451,7 +460,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           </button>
           <button
             type="button"
-            onClick={() => navigate(`/${tenant}/${app}/db/schema`)}
+            onClick={() => navigate(`/${tenant}/db/schema`)}
             className={cn(
               "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
               section === "schema"
@@ -936,7 +945,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
             refreshViews();
             toast.push(`Created ${created.view_type} view "${created.name}"`);
             navigate(
-              `/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(created.id)}`,
+              `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(created.id)}`,
             );
           }}
           onUpdate={async (id, payload) => {
@@ -955,14 +964,14 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
             refreshViews();
             toast.push(`Duplicated "${dup.name}"`);
             navigate(
-              `/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(dup.id)}`,
+              `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(dup.id)}`,
             );
           }}
           onDelete={async (view) => {
             await deleteViewApi(tenant, app, view.id);
             refreshViews();
             toast.push(`Deleted view "${view.name}"`);
-            navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(activeTable.name)}`);
+            navigate(`/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}`);
           }}
         />
       )}

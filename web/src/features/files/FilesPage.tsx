@@ -30,6 +30,7 @@ import {
   Upload,
   WrapText,
 } from "lucide-react";
+import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { MarkdownPreview, isMarkdownPath } from "@/components/MarkdownPreview";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -52,7 +53,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ApiError, listAuditApi } from "@/lib/api";
+import { ApiError, getTenantCatalogApi, listAuditApi } from "@/lib/api";
 import {
   classifyFile,
   formatBytes,
@@ -83,20 +84,41 @@ const LazyDiff = lazy(() =>
 type SortKey = "name" | "size" | "mtime_sec";
 
 export function FilesPage() {
-  const { tenant = "", app = "", "*": splat = "" } = useParams();
+  const { tenant = "", app: routeApp = "", "*": splat = "" } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  const currentDir = splat.replace(/^\/+|\/+$/g, "");
+  const catalogQuery = useQuery({
+    queryKey: ["tenant", "catalog", tenant],
+    queryFn: () => getTenantCatalogApi(tenant),
+    enabled: Boolean(tenant),
+    staleTime: 30_000,
+  });
+
+  const allAppSummaries = useMemo(
+    () => (catalogQuery.data?.apps ?? []).map((a) => a.app),
+    [catalogQuery.data],
+  );
+  const allAppSlugs = useMemo(() => allAppSummaries.map((a) => a.slug), [allAppSummaries]);
+  const { selected: selectedApps, setSelected: setSelectedApps, matches: appMatches, querySuffix } =
+    useAppFilter(allAppSlugs);
+
+  const visibleApps = useMemo(
+    () => allAppSummaries.filter((a) => appMatches(a.slug)),
+    [allAppSummaries, appMatches],
+  );
+
+  const app = routeApp;
+  const currentDir = app ? splat.replace(/^\/+|\/+$/g, "") : "";
   const [selectedFile, setSelectedFile] = useState<FsDirEntry | null>(null);
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [sortBy, setSortBy] = useState<SortKey>("name");
   const [sortAsc, setSortAsc] = useState(true);
   const [checkedNames, setCheckedNames] = useState<Set<string>>(new Set());
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set([""]));
+  const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [treeCache, setTreeCache] = useState<Record<string, FsDirEntry[]>>({});
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -126,51 +148,75 @@ export function FilesPage() {
     return rows.find(
       (r) =>
         r.agent_id &&
-        r.app_slug === app &&
+        (!app || r.app_slug === app) &&
         (r.surface === "fs_http" || r.surface === "fs_grpc") &&
         r.action !== "read",
     );
   }, [auditQuery.data, app]);
 
+  const treeKey = (targetApp: string, relDir: string) => `${targetApp}:${relDir}`;
+
   useEffect(() => {
-    if (dirQuery.data) {
-      setTreeCache((prev) => ({ ...prev, [currentDir]: dirQuery.data }));
+    if (app && dirQuery.data) {
+      const k = treeKey(app, currentDir);
+      setTreeCache((prev) => ({ ...prev, [k]: dirQuery.data }));
+      setExpandedNodes((prev) => {
+        const next = new Set(prev);
+        next.add(treeKey(app, ""));
+        if (currentDir) next.add(k);
+        return next;
+      });
     }
-  }, [dirQuery.data, currentDir]);
+  }, [dirQuery.data, app, currentDir]);
 
   useEffect(() => {
     setCheckedNames(new Set());
   }, [currentDir, tenant, app]);
 
+  useEffect(() => {
+    setSelectedFile(null);
+    setSelectedPath(null);
+  }, [tenant, app]);
+
   const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 
-  const navigateDir = (dir: string) => {
+  const navigateRoot = () => {
+    navigate(`/${tenant}/files${querySuffix}`);
+  };
+
+  const navigateDir = (targetApp: string, dir = "") => {
     const clean = dir.replace(/^\/+|\/+$/g, "");
-    navigate(clean ? `/${tenant}/${app}/files/${clean}` : `/${tenant}/${app}/files`);
+    const base = clean ? `/${tenant}/files/${targetApp}/${clean}` : `/${tenant}/files/${targetApp}`;
+    navigate(`${base}${querySuffix}`);
   };
 
-  const refreshDir = async (dir = currentDir) => {
-    await queryClient.invalidateQueries({ queryKey: ["fs", "list", tenant, app, dir] });
-    const fresh = await listFsDir(tenant, app, dir);
-    setTreeCache((prev) => ({ ...prev, [dir]: fresh }));
+  const refreshDir = async (targetApp = app, dir = currentDir) => {
+    if (!targetApp) {
+      await queryClient.invalidateQueries({ queryKey: ["tenant", "catalog", tenant] });
+      return;
+    }
+    await queryClient.invalidateQueries({ queryKey: ["fs", "list", tenant, targetApp, dir] });
+    const fresh = await listFsDir(tenant, targetApp, dir);
+    setTreeCache((prev) => ({ ...prev, [treeKey(targetApp, dir)]: fresh }));
   };
 
-  const toggleTreeDir = async (dir: string) => {
-    const next = new Set(expandedDirs);
-    if (next.has(dir)) {
-      next.delete(dir);
+  const toggleTreeDir = async (targetApp: string, dir: string) => {
+    const k = treeKey(targetApp, dir);
+    const next = new Set(expandedNodes);
+    if (next.has(k)) {
+      next.delete(k);
     } else {
-      next.add(dir);
-      if (!treeCache[dir]) {
+      next.add(k);
+      if (!treeCache[k]) {
         try {
-          const items = await listFsDir(tenant, app, dir);
-          setTreeCache((prev) => ({ ...prev, [dir]: items }));
+          const items = await listFsDir(tenant, targetApp, dir);
+          setTreeCache((prev) => ({ ...prev, [k]: items }));
         } catch {
           return;
         }
       }
     }
-    setExpandedDirs(next);
+    setExpandedNodes(next);
   };
 
   const sortedEntries = useMemo(() => {
@@ -189,6 +235,11 @@ export function FilesPage() {
     });
   }, [dirQuery.data, search, sortBy, sortAsc]);
 
+  const filteredRootApps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return visibleApps.filter((a) => !q || a.slug.toLowerCase().includes(q));
+  }, [visibleApps, search]);
+
   const toggleSort = (key: SortKey) => {
     if (sortBy === key) setSortAsc(!sortAsc);
     else {
@@ -198,6 +249,7 @@ export function FilesPage() {
   };
 
   const handleUploadFiles = async (fileList: FileList | File[]) => {
+    if (!app) return;
     const files = Array.from(fileList);
     if (files.length === 0) return;
     let uploaded = 0;
@@ -221,14 +273,15 @@ export function FilesPage() {
 
   const crumbs = currentDir ? currentDir.split("/") : [];
 
-  const renderTreeNodes = (dir: string, depth: number): React.ReactNode => {
-    const children = (treeCache[dir] ?? []).filter((e) => e.kind === "dir");
+  const renderTreeNodes = (targetApp: string, dir: string, depth: number): React.ReactNode => {
+    const children = (treeCache[treeKey(targetApp, dir)] ?? []).filter((e) => e.kind === "dir");
     return children.map((child) => {
       const full = joinPath(dir, child.name);
-      const isExp = expandedDirs.has(full);
-      const isActive = full === currentDir;
+      const nodeKey = treeKey(targetApp, full);
+      const isExp = expandedNodes.has(nodeKey);
+      const isActive = targetApp === app && full === currentDir;
       return (
-        <div key={full}>
+        <div key={nodeKey}>
           <div
             className={cn(
               "flex h-7 items-center gap-1 rounded-[6px] pr-2 text-xs transition-colors",
@@ -238,7 +291,7 @@ export function FilesPage() {
           >
             <button
               type="button"
-              onClick={() => toggleTreeDir(full)}
+              onClick={() => void toggleTreeDir(targetApp, full)}
               className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-hover"
               aria-label={`Toggle ${child.name}`}
             >
@@ -247,8 +300,8 @@ export function FilesPage() {
             <button
               type="button"
               onClick={() => {
-                navigateDir(full);
-                if (!expandedDirs.has(full)) void toggleTreeDir(full);
+                navigateDir(targetApp, full);
+                if (!expandedNodes.has(nodeKey)) void toggleTreeDir(targetApp, full);
               }}
               className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
             >
@@ -260,7 +313,7 @@ export function FilesPage() {
               <span className="truncate">{child.name}</span>
             </button>
           </div>
-          {isExp && renderTreeNodes(full, depth + 1)}
+          {isExp && renderTreeNodes(targetApp, full, depth + 1)}
         </div>
       );
     });
@@ -275,9 +328,27 @@ export function FilesPage() {
             Files
           </span>
           <nav className="flex flex-wrap items-center gap-1 text-xs text-fg-secondary" aria-label="Breadcrumb">
-            <Button variant="ghost" size="xs" onClick={() => navigateDir("")}>
-              /{app}
+            <Button
+              variant="ghost"
+              size="xs"
+              onClick={navigateRoot}
+              className={!app ? "font-semibold text-fg" : ""}
+            >
+              /{tenant}
             </Button>
+            {app && (
+              <span className="inline-flex items-center gap-1">
+                <ChevronRight className="h-3 w-3 text-fg-muted" />
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => navigateDir(app, "")}
+                  className={crumbs.length === 0 ? "font-semibold text-fg" : ""}
+                >
+                  {app}
+                </Button>
+              </span>
+            )}
             {crumbs.map((seg, idx) => {
               const target = crumbs.slice(0, idx + 1).join("/");
               return (
@@ -286,7 +357,7 @@ export function FilesPage() {
                   <Button
                     variant="ghost"
                     size="xs"
-                    onClick={() => navigateDir(target)}
+                    onClick={() => navigateDir(app, target)}
                     className={idx === crumbs.length - 1 ? "font-semibold text-fg" : ""}
                   >
                     {seg}
@@ -304,15 +375,38 @@ export function FilesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "new-folder" })}>
+          <AppFilterDropdown
+            apps={allAppSummaries}
+            selected={selectedApps}
+            onChange={setSelectedApps}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!app}
+            title={!app ? "Open an app folder first" : undefined}
+            onClick={() => setModal({ kind: "new-folder" })}
+          >
             <FolderPlus />
             New folder
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => setModal({ kind: "new-file" })}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!app}
+            title={!app ? "Open an app folder first" : undefined}
+            onClick={() => setModal({ kind: "new-file" })}
+          >
             <FilePlus />
             New file
           </Button>
-          <Button variant="default" size="sm" onClick={() => uploadInputRef.current?.click()}>
+          <Button
+            variant="default"
+            size="sm"
+            disabled={!app}
+            title={!app ? "Open an app folder first" : undefined}
+            onClick={() => uploadInputRef.current?.click()}
+          >
             <Upload />
             Upload
           </Button>
@@ -338,12 +432,14 @@ export function FilesPage() {
               type="search"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter files in folder..."
+              placeholder={app ? "Filter files in folder..." : "Filter app directories..."}
               className="pl-8"
             />
           </div>
-          <span className="text-xs text-fg-muted">{sortedEntries.length} items</span>
-          {checkedNames.size > 0 && (
+          <span className="text-xs text-fg-muted">
+            {app ? `${sortedEntries.length} items` : `${filteredRootApps.length} apps`}
+          </span>
+          {app && checkedNames.size > 0 && (
             <Button
               variant="destructive"
               size="sm"
@@ -371,29 +467,77 @@ export function FilesPage() {
             </div>
             <button
               type="button"
-              onClick={() => navigateDir("")}
+              onClick={navigateRoot}
               className={cn(
                 "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                currentDir === ""
+                !app
                   ? "bg-selected font-medium text-fg"
                   : "text-fg-secondary hover:bg-hover hover:text-fg",
               )}
             >
               <FolderOpen className="h-3.5 w-3.5 text-brand-fg" />
-              <span className="truncate">/ ({app})</span>
+              <span className="truncate">/{tenant}</span>
             </button>
-            {renderTreeNodes("", 1)}
+            {visibleApps.map((a) => {
+              const rootKey = treeKey(a.slug, "");
+              const isExp = expandedNodes.has(rootKey);
+              const isActive = app === a.slug && currentDir === "";
+              return (
+                <div key={a.id}>
+                  <div
+                    className={cn(
+                      "flex h-7 items-center gap-1 rounded-[6px] pr-2 text-xs transition-colors",
+                      isActive
+                        ? "bg-selected font-medium text-fg"
+                        : "text-fg-secondary hover:bg-hover hover:text-fg",
+                    )}
+                    style={{ paddingLeft: "14px" }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void toggleTreeDir(a.slug, "")}
+                      className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-hover"
+                      aria-label={`Toggle ${a.slug}`}
+                    >
+                      {isExp ? (
+                        <ChevronDown className="h-3 w-3" />
+                      ) : (
+                        <ChevronRight className="h-3 w-3" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigateDir(a.slug, "");
+                        if (!expandedNodes.has(rootKey)) void toggleTreeDir(a.slug, "");
+                      }}
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+                    >
+                      {isActive ? (
+                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-brand-fg" />
+                      ) : (
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                      )}
+                      <span className="truncate font-mono">{a.slug}/</span>
+                    </button>
+                  </div>
+                  {isExp && renderTreeNodes(a.slug, "", 2)}
+                </div>
+              );
+            })}
           </aside>
         )}
 
         {!expandedPreview && (
           <section
             onDragOver={(e) => {
+              if (!app) return;
               e.preventDefault();
               setDragOver(true);
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => {
+              if (!app) return;
               e.preventDefault();
               setDragOver(false);
               if (e.dataTransfer.files.length > 0) void handleUploadFiles(e.dataTransfer.files);
@@ -403,7 +547,53 @@ export function FilesPage() {
               dragOver && "ring-2 ring-inset ring-brand",
             )}
           >
-            {dirQuery.isLoading ? (
+            {!app ? (
+              catalogQuery.isLoading ? (
+                <div className="grid flex-1 place-items-center text-xs text-fg-muted">
+                  Loading app directories...
+                </div>
+              ) : filteredRootApps.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
+                  <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
+                    <FolderOpen className="h-5 w-5" />
+                  </div>
+                  <div className="text-sm font-semibold">No app directories in {tenant}</div>
+                  <p className="max-w-xs text-xs text-fg-secondary">
+                    Apply a <code className="font-mono">.brevity</code> manifest via CLI to create an app filesystem.
+                  </p>
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead>App directory</TableHead>
+                      <TableHead>Description</TableHead>
+                      <TableHead>Schema</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredRootApps.map((a) => (
+                      <TableRow
+                        key={a.id}
+                        onClick={() => navigateDir(a.slug, "")}
+                        className="cursor-pointer"
+                      >
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Folder className="h-4 w-4 shrink-0 text-brand-fg" />
+                            <span className="font-mono font-medium">{a.slug}/</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-fg-secondary">
+                          {a.description || "App filesystem scope"}
+                        </TableCell>
+                        <TableCell className="font-mono text-fg-muted">v{a.schema_version}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )
+            ) : dirQuery.isLoading ? (
               <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading files...</div>
             ) : sortedEntries.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
@@ -460,7 +650,7 @@ export function FilesPage() {
                         data-state={isSel ? "selected" : undefined}
                         onClick={() => {
                           if (entry.kind === "dir") {
-                            navigateDir(full);
+                            navigateDir(app, full);
                           } else {
                             setSelectedFile(entry);
                             setSelectedPath(full);

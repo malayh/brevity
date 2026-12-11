@@ -1,6 +1,8 @@
+import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArrowRight, Bot, Database, FolderTree, Layers } from "lucide-react";
+import { Archive, ArrowRight, Bot, Box, Database, FolderTree, Monitor } from "lucide-react";
+import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import {
@@ -11,32 +13,69 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { getAppApi, getSchemaApi, listAuditApi } from "@/lib/api";
+import {
+  getTenantCatalogApi,
+  listAuditApi,
+  listMachinesSummaryApi,
+  type MachineSummaryView,
+} from "@/lib/api";
+
+function machineMatchesApps(machine: MachineSummaryView, selected: string[]) {
+  if (selected.length === 0) return true;
+  if (machine.app_scopes.mode === "all") return true;
+  return machine.app_scopes.apps.some((a) => selected.includes(a));
+}
 
 export function OverviewPage() {
-  const { tenant = "", app = "" } = useParams();
+  const { tenant = "" } = useParams();
 
-  const appQuery = useQuery({
-    queryKey: ["app", tenant, app],
-    queryFn: () => getAppApi(tenant, app),
-    enabled: Boolean(tenant && app),
+  const catalogQuery = useQuery({
+    queryKey: ["tenant", "catalog", tenant],
+    queryFn: () => getTenantCatalogApi(tenant),
+    enabled: Boolean(tenant),
+    staleTime: 30_000,
   });
 
-  const schemaQuery = useQuery({
-    queryKey: ["schema", tenant, app],
-    queryFn: () => getSchemaApi(tenant, app),
-    enabled: Boolean(tenant && app),
+  const machinesQuery = useQuery({
+    queryKey: ["machines", "summary", tenant],
+    queryFn: () => listMachinesSummaryApi(tenant),
+    enabled: Boolean(tenant),
+    staleTime: 15_000,
   });
 
   const auditQuery = useQuery({
-    queryKey: ["audit", tenant, 12],
-    queryFn: () => listAuditApi(tenant, 12),
+    queryKey: ["audit", tenant, 20],
+    queryFn: () => listAuditApi(tenant, 20),
     enabled: Boolean(tenant),
   });
 
-  const detail = appQuery.data;
-  const tables = schemaQuery.data?.tables ?? [];
-  const auditRows = (auditQuery.data ?? []).filter((r) => !r.app_slug || r.app_slug === app);
+  const allCatalogApps = catalogQuery.data?.apps ?? [];
+  const allAppSummaries = useMemo(() => allCatalogApps.map((a) => a.app), [allCatalogApps]);
+  const allAppSlugs = useMemo(() => allAppSummaries.map((a) => a.slug), [allAppSummaries]);
+  const { selected, setSelected, matches, querySuffix } = useAppFilter(allAppSlugs);
+
+  const visibleApps = useMemo(
+    () => allCatalogApps.filter((entry) => matches(entry.app.slug)),
+    [allCatalogApps, matches],
+  );
+
+  const visibleMachines = useMemo(
+    () => (machinesQuery.data ?? []).filter((m) => machineMatchesApps(m, selected)),
+    [machinesQuery.data, selected],
+  );
+  const onlineMachines = visibleMachines.filter((m) => m.status === "online").length;
+
+  const totalDirs = visibleApps.reduce((acc, item) => acc + item.dirs.length, 0);
+  const totalBuckets = visibleApps.reduce((acc, item) => acc + item.buckets.length, 0);
+  const totalTables = visibleApps.reduce((acc, item) => acc + item.tables.length, 0);
+
+  const auditRows = useMemo(
+    () =>
+      (auditQuery.data ?? []).filter(
+        (row) => selected.length === 0 || !row.app_slug || selected.includes(row.app_slug),
+      ),
+    [auditQuery.data, selected],
+  );
 
   return (
     <div className="flex-1 overflow-y-auto p-6">
@@ -44,44 +83,127 @@ export function OverviewPage() {
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-lg font-semibold tracking-tight">{app}</h1>
+              <h1 className="text-lg font-semibold tracking-tight">{tenant}</h1>
               <Badge variant="brand" className="font-mono">
-                schema v{detail?.app.schema_version ?? "—"}
+                {visibleApps.length} {visibleApps.length === 1 ? "app" : "apps"}
               </Badge>
             </div>
-            <p className="mt-1 text-fg-secondary">
-              {detail?.app.description || "App system of records scope."}
+            <p className="mt-1 text-xs text-fg-secondary">
+              Unified storage surfaces and connected machines across this tenant.
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs text-fg-muted">
-            <Layers className="h-4 w-4" />
-            <span>{detail?.migrations.length ?? 0} applied migrations</span>
-          </div>
+          <AppFilterDropdown
+            apps={allAppSummaries}
+            selected={selected}
+            onChange={setSelected}
+          />
         </header>
 
-        <section className="grid gap-4 md:grid-cols-3">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <SurfaceCard
-            to={`/${tenant}/${app}/files`}
+            to={`/${tenant}/files${querySuffix}`}
             icon={<FolderTree className="h-4 w-4 text-brand-fg" />}
-            title="Filesystem"
-            metric={`${detail?.dirs.length ?? 0} declared dirs`}
-            desc="Browse folders, preview images/video/PDF, and edit text files in Monaco."
+            title="Files"
+            metric={`${totalDirs} declared dirs`}
+            desc="Browse app directories from one root, preview media, and edit text in Monaco."
           />
           <SurfaceCard
-            to={`/${tenant}/${app}/blobs`}
+            to={`/${tenant}/blobs${querySuffix}`}
             icon={<Archive className="h-4 w-4 text-brand-fg" />}
-            title="Blob Storage"
-            metric={`${detail?.buckets.length ?? 0} buckets`}
-            desc="Inspect virtual folders, upload objects, generate presigned links, and preview read-only."
+            title="Blobs"
+            metric={`${totalBuckets} buckets`}
+            desc="Inspect buckets grouped by app, upload objects, generate presigned links."
           />
           <SurfaceCard
-            to={`/${tenant}/${app}/db`}
+            to={`/${tenant}/db${querySuffix}`}
             icon={<Database className="h-4 w-4 text-brand-fg" />}
-            title="Database Studio"
-            metric={`${tables.length} tables`}
-            desc="Grid, List, Kanban, Gallery, Calendar, Form views, SQL Console, and Schema ERD."
+            title="Database"
+            metric={`${totalTables} tables`}
+            desc="Grid, List, Kanban, Gallery, Calendar, Form views, SQL Console, and ERD."
           />
+          <Card className="flex h-full flex-col gap-2 p-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 font-semibold">
+                <Monitor className="h-4 w-4 text-brand-fg" />
+                <span>Machines</span>
+              </div>
+              <Badge variant={onlineMachines > 0 ? "ok" : "neutral"} className="font-mono">
+                {onlineMachines}/{visibleMachines.length}
+              </Badge>
+            </div>
+            <div className="font-mono text-xs text-brand-fg">
+              {onlineMachines} online · {visibleMachines.length} enrolled
+            </div>
+            <p className="text-xs text-fg-secondary">
+              Connected laptops and ephemeral workers joined to this tenant fleet.
+            </p>
+          </Card>
         </section>
+
+        <Card className="overflow-hidden">
+          <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold">
+              <Box className="h-4 w-4 text-brand-fg" />
+              <span>App scopes</span>
+            </div>
+            <span className="font-mono text-[11px] text-fg-muted">
+              {visibleApps.length} of {allCatalogApps.length}
+            </span>
+          </div>
+          {catalogQuery.isLoading ? (
+            <div className="px-4 py-6 text-center text-xs text-fg-muted">Loading tenant apps...</div>
+          ) : visibleApps.length === 0 ? (
+            <div className="px-4 py-6 text-center text-xs text-fg-muted">
+              No apps in this tenant yet. Apply a <code className="font-mono">.brevity</code> manifest
+              via CLI to create an app scope.
+            </div>
+          ) : (
+            <div className="divide-y divide-line-subtle">
+              {visibleApps.map((entry) => (
+                <div
+                  key={entry.app.id}
+                  className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-semibold text-fg">{entry.app.slug}</span>
+                      <Badge variant="neutral" className="font-mono text-[10px]">
+                        v{entry.app.schema_version}
+                      </Badge>
+                    </div>
+                    <div className="mt-0.5 text-fg-secondary">
+                      {entry.app.description || "App system of records scope."}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                    <Link
+                      to={`/${tenant}/files/${entry.app.slug}`}
+                      className="rounded border border-line bg-raised px-2 py-1 text-fg-secondary hover:border-brand-border hover:text-fg"
+                    >
+                      {entry.dirs.length} dirs
+                    </Link>
+                    <Link
+                      to={`/${tenant}/blobs/${entry.app.slug}`}
+                      className="rounded border border-line bg-raised px-2 py-1 text-fg-secondary hover:border-brand-border hover:text-fg"
+                    >
+                      {entry.buckets.length} buckets
+                    </Link>
+                    <Link
+                      to={
+                        entry.tables[0]
+                          ? `/${tenant}/db/${entry.app.slug}/tables/${entry.tables[0].name}`
+                          : `/${tenant}/db`
+                      }
+                      className="rounded border border-line bg-raised px-2 py-1 text-fg-secondary hover:border-brand-border hover:text-fg"
+                    >
+                      {entry.tables.length} tables
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
 
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
@@ -93,7 +215,7 @@ export function OverviewPage() {
           </div>
           {auditRows.length === 0 ? (
             <div className="px-4 py-6 text-center text-xs text-fg-muted">
-              No recent activity recorded for this app yet.
+              No recent activity recorded yet.
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -101,6 +223,7 @@ export function OverviewPage() {
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
                     <TableHead className="px-4">Surface</TableHead>
+                    <TableHead className="px-4">App</TableHead>
                     <TableHead className="px-4">Action</TableHead>
                     <TableHead className="px-4">Resource</TableHead>
                     <TableHead className="px-4">Actor</TableHead>
@@ -108,9 +231,12 @@ export function OverviewPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {auditRows.slice(0, 8).map((row) => (
+                  {auditRows.slice(0, 10).map((row) => (
                     <TableRow key={row.id} className="last:border-b-0">
                       <TableCell className="px-4 font-mono text-fg-secondary">{row.surface}</TableCell>
+                      <TableCell className="px-4 font-mono text-fg-muted">
+                        {row.app_slug || "—"}
+                      </TableCell>
                       <TableCell className="px-4 font-medium">{row.action}</TableCell>
                       <TableCell className="px-4 font-mono text-fg-secondary">{row.resource}</TableCell>
                       <TableCell className="px-4 font-mono text-fg-muted">

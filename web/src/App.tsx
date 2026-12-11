@@ -1,7 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "./components/AppShell";
-import { listAppsApi } from "./lib/api";
 import { useAuth } from "./lib/auth";
 import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
@@ -36,42 +34,19 @@ function RootRedirect() {
   return <Navigate to={`/${first.slug}`} replace />;
 }
 
-function TenantRedirect() {
-  const { tenant = "" } = useParams();
-  const appsQuery = useQuery({
-    queryKey: ["apps", tenant],
-    queryFn: () => listAppsApi(tenant),
-    enabled: Boolean(tenant),
-  });
-
-  if (appsQuery.isLoading) {
-    return (
-      <AppShell>
-        <div className="grid flex-1 place-items-center text-xs text-fg-muted">
-          Loading apps for {tenant}...
-        </div>
-      </AppShell>
-    );
+function LegacySurfaceRedirect({ surface }: { surface: "files" | "blobs" | "db" }) {
+  const { tenant = "", legacyApp = "", "*": splat = "" } = useParams();
+  const clean = splat.replace(/^\/+/, "");
+  if (surface === "db") {
+    if (clean === "sql") return <Navigate to={`/${tenant}/db/sql`} replace />;
+    if (clean === "schema") return <Navigate to={`/${tenant}/db/schema`} replace />;
+    if (clean.startsWith("tables/")) {
+      return <Navigate to={`/${tenant}/db/${legacyApp}/${clean}`} replace />;
+    }
+    return <Navigate to={`/${tenant}/db?apps=${encodeURIComponent(legacyApp)}`} replace />;
   }
-
-  const firstApp = appsQuery.data?.[0];
-  if (firstApp) {
-    return <Navigate to={`/${tenant}/${firstApp.slug}`} replace />;
-  }
-
-  return (
-    <AppShell>
-      <div className="grid flex-1 place-items-center p-6 text-center">
-        <div className="max-w-sm rounded-lg border border-line-subtle bg-surface p-6">
-          <h1 className="text-sm font-semibold">No apps in tenant &ldquo;{tenant}&rdquo;</h1>
-          <p className="mt-2 text-xs text-fg-secondary">
-            Apply a <code className="font-mono">.brevity</code> manifest using the CLI to create
-            your first app scope.
-          </p>
-        </div>
-      </div>
-    </AppShell>
-  );
+  const suffix = clean ? `/${clean}` : "";
+  return <Navigate to={`/${tenant}/${surface}/${legacyApp}${suffix}`} replace />;
 }
 
 export function App() {
@@ -91,14 +66,6 @@ export function App() {
           path="/:tenant"
           element={
             <RequireTenantUser>
-              <TenantRedirect />
-            </RequireTenantUser>
-          }
-        />
-        <Route
-          path="/:tenant/:app"
-          element={
-            <RequireTenantUser>
               <AppShell>
                 <OverviewPage />
               </AppShell>
@@ -106,7 +73,7 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/files/*"
+          path="/:tenant/files"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -116,7 +83,17 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/blobs"
+          path="/:tenant/files/:app/*"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <FilesPage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/blobs"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -126,7 +103,7 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/blobs/:bucket/*"
+          path="/:tenant/blobs/:app"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -136,7 +113,17 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db"
+          path="/:tenant/blobs/:app/:bucket/*"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <BlobsPage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/db"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -146,7 +133,7 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db/tables/:table"
+          path="/:tenant/db/:app/tables/:table"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -156,7 +143,7 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db/tables/:table/views/:viewId"
+          path="/:tenant/db/:app/tables/:table/views/:viewId"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -166,7 +153,7 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db/sql"
+          path="/:tenant/db/sql"
           element={
             <RequireTenantUser>
               <AppShell>
@@ -176,12 +163,36 @@ export function App() {
           }
         />
         <Route
-          path="/:tenant/:app/db/schema"
+          path="/:tenant/db/schema"
           element={
             <RequireTenantUser>
               <AppShell>
                 <DbPage section="schema" />
               </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:legacyApp/files/*"
+          element={
+            <RequireTenantUser>
+              <LegacySurfaceRedirect surface="files" />
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:legacyApp/blobs/*"
+          element={
+            <RequireTenantUser>
+              <LegacySurfaceRedirect surface="blobs" />
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/:legacyApp/db/*"
+          element={
+            <RequireTenantUser>
+              <LegacySurfaceRedirect surface="db" />
             </RequireTenantUser>
           }
         />
