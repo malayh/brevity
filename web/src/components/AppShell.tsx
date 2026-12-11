@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import {
   Archive,
   ChevronsUpDown,
@@ -8,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  Monitor,
   Moon,
   Sun,
 } from "lucide-react";
@@ -23,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { listMachinesSummaryApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
@@ -36,6 +39,16 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const tenants = me?.tenants ?? [];
   const activeTenant = tenants.find((t) => t.slug === tenant) ?? tenants[0];
+
+  const machinesQuery = useQuery({
+    queryKey: ["machines", "summary", tenant],
+    queryFn: () => listMachinesSummaryApi(tenant),
+    enabled: Boolean(tenant),
+    refetchInterval: 15_000,
+    refetchIntervalInBackground: false,
+  });
+  const totalMachines = machinesQuery.data?.length ?? 0;
+  const onlineMachines = (machinesQuery.data ?? []).filter((m) => m.status === "online").length;
 
   const initials = (me?.user.email || "U")
     .split("@")[0]
@@ -122,6 +135,22 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink to={`/${tenant}/db`} className={navClass} onClick={() => setDrawerOpen(false)}>
               <Database className="h-[15px] w-[15px] shrink-0" />
               <span className="truncate">Database</span>
+            </NavLink>
+            <NavLink
+              to={`/${tenant}/machines`}
+              className={navClass}
+              onClick={() => setDrawerOpen(false)}
+            >
+              <Monitor className="h-[15px] w-[15px] shrink-0" />
+              <span className="flex-1 truncate">Machines</span>
+              {totalMachines > 0 && (
+                <Badge
+                  variant={onlineMachines > 0 ? "ok" : "neutral"}
+                  className="ml-auto font-mono text-[10px]"
+                >
+                  {onlineMachines}/{totalMachines}
+                </Badge>
+              )}
             </NavLink>
           </div>
         )}

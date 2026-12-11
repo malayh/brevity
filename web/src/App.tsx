@@ -6,6 +6,7 @@ import { OverviewPage } from "./pages/OverviewPage";
 import { FilesPage } from "./features/files/FilesPage";
 import { BlobsPage } from "./features/blobs/BlobsPage";
 import { DbPage } from "./features/db/DbPage";
+import { MachinesPage } from "./features/machines/MachinesPage";
 
 function RequireTenantUser({ children }: { children: React.ReactNode }) {
   const { token, me, isLoading } = useAuth();
@@ -168,6 +169,46 @@ export function App() {
             <RequireTenantUser>
               <AppShell>
                 <DbPage section="schema" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/machines"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <MachinesPage mode="fleet" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/machines/tokens"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <MachinesPage mode="tokens" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/machines/:machine"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <MachinesPage mode="fleet" />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/machines/:machine/:tab"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <MachinesPage mode="fleet" />
               </AppShell>
             </RequireTenantUser>
           }

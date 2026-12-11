@@ -121,23 +121,13 @@ export function OverviewPage() {
             metric={`${totalTables} tables`}
             desc="Grid, List, Kanban, Gallery, Calendar, Form views, SQL Console, and ERD."
           />
-          <Card className="flex h-full flex-col gap-2 p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 font-semibold">
-                <Monitor className="h-4 w-4 text-brand-fg" />
-                <span>Machines</span>
-              </div>
-              <Badge variant={onlineMachines > 0 ? "ok" : "neutral"} className="font-mono">
-                {onlineMachines}/{visibleMachines.length}
-              </Badge>
-            </div>
-            <div className="font-mono text-xs text-brand-fg">
-              {onlineMachines} online · {visibleMachines.length} enrolled
-            </div>
-            <p className="text-xs text-fg-secondary">
-              Connected laptops and ephemeral workers joined to this tenant fleet.
-            </p>
-          </Card>
+          <SurfaceCard
+            to={`/${tenant}/machines${querySuffix}`}
+            icon={<Monitor className="h-4 w-4 text-brand-fg" />}
+            title="Machines"
+            metric={`${onlineMachines} online · ${visibleMachines.length} enrolled`}
+            desc="Connected laptops and ephemeral workers joined to this tenant fleet."
+          />
         </section>
 
         <Card className="overflow-hidden">
