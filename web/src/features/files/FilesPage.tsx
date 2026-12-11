@@ -1,50 +1,33 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  AlertTriangle,
   Bot,
   ChevronDown,
   ChevronRight,
   Copy,
-  Download,
-  Eye,
-  FileArchive,
-  FileCode,
   FilePlus,
-  FileText,
-  Film,
   Folder,
   FolderOpen,
   FolderPlus,
   FolderTree,
-  Image as ImageIcon,
-  Maximize2,
-  Minimize2,
-  Music,
   Pencil,
   RefreshCw,
-  Save,
   Search,
   Trash2,
   Upload,
-  WrapText,
 } from "lucide-react";
 import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
-import { MarkdownPreview, isMarkdownPath } from "@/components/MarkdownPreview";
+import {
+  FileEntryIcon,
+  FilePreviewPane,
+  FsActionModal,
+  type FsModalState,
+} from "@/components/files/FilePreviewEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -53,14 +36,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ApiError, getTenantCatalogApi, listAuditApi } from "@/lib/api";
-import {
-  classifyFile,
-  formatBytes,
-  formatEpoch,
-  MAX_TEXT_PREVIEW_BYTES,
-  monacoLanguage,
-} from "@/lib/files";
+import { getTenantCatalogApi, listAuditApi } from "@/lib/api";
+import { formatBytes, formatEpoch } from "@/lib/files";
 import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import {
@@ -73,13 +50,6 @@ import {
   writeFsFile,
   type FsDirEntry,
 } from "./api";
-
-const LazyMonaco = lazy(() =>
-  import("@/components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
-);
-const LazyDiff = lazy(() =>
-  import("@/components/MonacoCodeEditor").then((m) => ({ default: m.MonacoDiffViewer })),
-);
 
 type SortKey = "name" | "size" | "mtime_sec";
 
@@ -123,13 +93,21 @@ export function FilesPage() {
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
-  const [modal, setModal] = useState<
-    | null
-    | { kind: "new-file" }
-    | { kind: "new-folder" }
-    | { kind: "rename"; entry: FsDirEntry }
-    | { kind: "delete"; entries: FsDirEntry[] }
-  >(null);
+  const [modal, setModal] = useState<FsModalState<FsDirEntry> | null>(null);
+
+  const presignFile = useCallback(
+    (targetPath: string) => presignFsFile(tenant, app, targetPath, 3600),
+    [tenant, app],
+  );
+  const readTextFile = useCallback(
+    (targetPath: string) => readFsTextFile(tenant, app, targetPath),
+    [tenant, app],
+  );
+  const writeTextFile = useCallback(
+    (targetPath: string, content: string, ifMatch?: string | null) =>
+      writeFsFile(tenant, app, targetPath, content, ifMatch),
+    [tenant, app],
+  );
 
   const dirQuery = useQuery({
     queryKey: ["fs", "list", tenant, app, currentDir],
@@ -671,7 +649,7 @@ export function FilesPage() {
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <EntryIcon entry={entry} />
+                            <FileEntryIcon entry={entry} />
                             <span className="font-mono font-medium">
                               {entry.name}
                               {entry.kind === "dir" ? "/" : ""}
@@ -731,14 +709,16 @@ export function FilesPage() {
               : "h-1/2 min-[960px]:h-auto min-[960px]:w-[46%] min-[960px]:min-w-[300px] xl:w-[44%] xl:min-w-[340px]",
           )}
         >
-          <FsPreviewPane
-            tenant={tenant}
-            app={app}
+          <FilePreviewPane
+            scopeKey={`${tenant}:${app}`}
             file={selectedFile}
             path={selectedPath}
             expanded={expandedPreview}
             onToggleExpand={() => setExpandedPreview((v) => !v)}
             onSaved={() => void refreshDir()}
+            presignFile={presignFile}
+            readTextFile={readTextFile}
+            writeTextFile={writeTextFile}
           />
         </aside>
       </div>
@@ -794,475 +774,5 @@ export function FilesPage() {
         />
       )}
     </div>
-  );
-}
-
-function EntryIcon({ entry }: { entry: FsDirEntry }) {
-  if (entry.kind === "dir") return <Folder className="h-4 w-4 shrink-0 text-brand-fg" />;
-  const kind = classifyFile(entry.name);
-  if (kind === "image") return <ImageIcon className="h-4 w-4 shrink-0 text-fg-muted" />;
-  if (kind === "video") return <Film className="h-4 w-4 shrink-0 text-fg-muted" />;
-  if (kind === "audio") return <Music className="h-4 w-4 shrink-0 text-fg-muted" />;
-  if (kind === "text") return <FileCode className="h-4 w-4 shrink-0 text-fg-muted" />;
-  if (kind === "pdf") return <FileText className="h-4 w-4 shrink-0 text-fg-muted" />;
-  return <FileArchive className="h-4 w-4 shrink-0 text-fg-muted" />;
-}
-
-function FsPreviewPane({
-  tenant,
-  app,
-  file,
-  path,
-  expanded,
-  onToggleExpand,
-  onSaved,
-}: {
-  tenant: string;
-  app: string;
-  file: FsDirEntry | null;
-  path: string | null;
-  expanded: boolean;
-  onToggleExpand: () => void;
-  onSaved: () => void;
-}) {
-  const toast = useToast();
-  const [content, setContent] = useState("");
-  const [savedContent, setSavedContent] = useState("");
-  const [etag, setEtag] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [wordWrap, setWordWrap] = useState(false);
-  const [minimap, setMinimap] = useState(false);
-  const [mdPreview, setMdPreview] = useState(false);
-  const [zoom, setZoom] = useState(100);
-  const [signed, setSigned] = useState<{ signedUrl: string; downloadUrl: string } | null>(null);
-  const [conflict, setConflict] = useState<{ remoteContent: string; remoteEtag: string | null } | null>(null);
-
-  const kind = file ? classifyFile(file.name) : "binary";
-  const tooLargeForEditor = kind === "text" && (file?.size ?? 0) > MAX_TEXT_PREVIEW_BYTES;
-  const effectiveKind = tooLargeForEditor ? "binary" : kind;
-  const dirty = effectiveKind === "text" && content !== savedContent;
-
-  useEffect(() => {
-    setConflict(null);
-    setMdPreview(false);
-    setZoom(100);
-    setSigned(null);
-    if (!file || !path) return;
-
-    let cancelled = false;
-    setLoading(true);
-    (async () => {
-      try {
-        const urls = await presignFsFile(tenant, app, path, 3600);
-        if (!cancelled) setSigned(urls);
-        if (effectiveKind === "text") {
-          const res = await readFsTextFile(tenant, app, path);
-          if (!cancelled) {
-            setContent(res.content);
-            setSavedContent(res.content);
-            setEtag(res.etag);
-          }
-        }
-      } catch (err) {
-        if (!cancelled) {
-          toast.push(err instanceof Error ? err.message : "Failed to load file", "error");
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [tenant, app, path, effectiveKind]);
-
-  const handleSave = async (forceOverwrite = false) => {
-    if (!path || saving) return;
-    setSaving(true);
-    try {
-      const res = await writeFsFile(
-        tenant,
-        app,
-        path,
-        content,
-        forceOverwrite ? undefined : etag,
-      );
-      setEtag(res.etag);
-      setSavedContent(content);
-      setConflict(null);
-      toast.push(`Saved ${path.split("/").pop()}`);
-      onSaved();
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 412) {
-        try {
-          const latest = await readFsTextFile(tenant, app, path);
-          setConflict({ remoteContent: latest.content, remoteEtag: latest.etag });
-          toast.push("File changed on server since you opened it (412)", "warn");
-        } catch {
-          toast.push("Save conflict (412). Reload file to see latest changes.", "warn");
-        }
-      } else {
-        toast.push(err instanceof Error ? err.message : "Save failed", "error");
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  if (!file || !path) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-6 text-center text-xs text-fg-muted">
-        <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
-          <FileCode className="h-5 w-5" />
-        </div>
-        <div className="font-semibold text-fg">No file selected</div>
-        <p className="max-w-xs">Select a file to preview media, edit text in Monaco, or download binaries.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-mono text-xs font-semibold">{path}</span>
-          {effectiveKind === "text" &&
-            (dirty ? (
-              <Badge variant="warn">Unsaved</Badge>
-            ) : (
-              <Badge variant="ok">Saved</Badge>
-            ))}
-        </div>
-
-        <div className="flex items-center gap-1">
-          {effectiveKind === "text" && (
-            <>
-              <Button
-                variant={wordWrap ? "selected" : "ghost"}
-                size="icon-sm"
-                title="Toggle word wrap"
-                onClick={() => setWordWrap((v) => !v)}
-              >
-                <WrapText />
-              </Button>
-              <Button
-                variant={minimap ? "selected" : "ghost"}
-                size="xs"
-                onClick={() => setMinimap((v) => !v)}
-              >
-                Map
-              </Button>
-              {isMarkdownPath(path) && (
-                <Button
-                  variant={mdPreview ? "selected" : "secondary"}
-                  size="sm"
-                  onClick={() => setMdPreview((v) => !v)}
-                >
-                  <Eye />
-                  {mdPreview ? "Code" : "Preview"}
-                </Button>
-              )}
-              <Button
-                variant="default"
-                size="sm"
-                disabled={saving}
-                onClick={() => void handleSave(false)}
-              >
-                <Save />
-                {saving ? "Saving..." : "Save"}
-              </Button>
-            </>
-          )}
-          {signed && (
-            <Button variant="secondary" size="sm" asChild>
-              <a href={signed.downloadUrl} download={file.name}>
-                <Download />
-                Download
-              </a>
-            </Button>
-          )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onToggleExpand}
-            title={expanded ? "Restore split" : "Expand pane"}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </Button>
-        </div>
-      </div>
-
-      {loading ? (
-        <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading preview...</div>
-      ) : conflict ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--brv-warn-border)] bg-[var(--brv-warn-subtle)] px-3 py-2 text-xs">
-            <div className="flex items-center gap-1.5 text-warn">
-              <AlertTriangle className="h-4 w-4 shrink-0" />
-              <span>
-                <b>412 Conflict:</b> File modified concurrently. Left = server latest, Right = your draft.
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={() => {
-                  setContent(conflict.remoteContent);
-                  setSavedContent(conflict.remoteContent);
-                  setEtag(conflict.remoteEtag);
-                  setConflict(null);
-                  toast.push("Reloaded latest version");
-                }}
-              >
-                <RefreshCw />
-                Reload latest
-              </Button>
-              <Button variant="default" size="sm" onClick={() => void handleSave(true)}>
-                Overwrite with mine
-              </Button>
-            </div>
-          </div>
-          <div className="min-h-0 flex-1">
-            <Suspense fallback={<div className="p-4 text-xs text-fg-muted">Loading diff editor...</div>}>
-              <LazyDiff
-                original={conflict.remoteContent}
-                modified={content}
-                language={monacoLanguage(file.name)}
-              />
-            </Suspense>
-          </div>
-        </div>
-      ) : effectiveKind === "text" ? (
-        mdPreview ? (
-          <div className="flex-1 overflow-auto bg-canvas p-6">
-            <MarkdownPreview content={content} />
-          </div>
-        ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="min-h-0 flex-1">
-              <Suspense fallback={<div className="p-4 text-xs text-fg-muted">Loading Monaco editor...</div>}>
-                <LazyMonaco
-                  value={content}
-                  language={monacoLanguage(file.name)}
-                  wordWrap={wordWrap}
-                  minimap={minimap}
-                  onChange={setContent}
-                  onSave={() => void handleSave(false)}
-                />
-              </Suspense>
-            </div>
-            <div className="flex items-center justify-between border-t border-line-subtle bg-surface px-3 py-1 font-mono text-[11px] text-fg-muted">
-              <span>{monacoLanguage(file.name).toUpperCase()} · UTF-8</span>
-              <span>{etag ? `ETag ${etag.slice(0, 18)}` : "FS editable"}</span>
-            </div>
-          </div>
-        )
-      ) : effectiveKind === "image" && signed ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-auto p-5">
-          <div className="flex items-center gap-2">
-            <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.max(50, z - 25))}>
-              −
-            </Button>
-            <span className="font-mono text-xs text-fg-muted">{zoom}%</span>
-            <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.min(200, z + 25))}>
-              +
-            </Button>
-          </div>
-          <img
-            src={signed.signedUrl}
-            alt={file.name}
-            style={{ transform: `scale(${zoom / 100})` }}
-            className="max-h-[65%] max-w-full rounded-[6px] border border-line object-contain transition-transform"
-          />
-          <FileMetaCard path={path} file={file} />
-        </div>
-      ) : effectiveKind === "video" && signed ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 overflow-auto p-5">
-          <video
-            key={signed.signedUrl}
-            controls
-            src={signed.signedUrl}
-            className="max-h-[65%] w-full max-w-xl rounded-[8px] border border-line bg-black"
-          />
-          <FileMetaCard path={path} file={file} />
-        </div>
-      ) : effectiveKind === "audio" && signed ? (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-5">
-          <audio key={signed.signedUrl} controls src={signed.signedUrl} className="w-full max-w-md" />
-          <FileMetaCard path={path} file={file} />
-        </div>
-      ) : effectiveKind === "pdf" && signed ? (
-        <iframe title={file.name} src={signed.signedUrl} className="h-full w-full flex-1 border-0 bg-white" />
-      ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6">
-          <FileMetaCard
-            path={path}
-            file={file}
-            note={
-              tooLargeForEditor
-                ? "File exceeds the 2 MB inline editor limit. Download to inspect locally."
-                : "Inline preview is not supported for this file type."
-            }
-            downloadUrl={signed?.downloadUrl}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FileMetaCard({
-  path,
-  file,
-  note,
-  downloadUrl,
-}: {
-  path: string;
-  file: FsDirEntry;
-  note?: string;
-  downloadUrl?: string;
-}) {
-  return (
-    <Card className="w-full max-w-md bg-canvas p-4 text-xs">
-      {note && <p className="mb-3 text-fg-secondary">{note}</p>}
-      <dl className="grid grid-cols-[90px_1fr] gap-x-2 gap-y-1.5">
-        <dt className="text-fg-muted">Path</dt>
-        <dd className="break-all font-mono">{path}</dd>
-        <dt className="text-fg-muted">Size</dt>
-        <dd className="font-mono">{formatBytes(file.size)}</dd>
-        <dt className="text-fg-muted">Mode</dt>
-        <dd className="font-mono">{`0${(file.mode & 0o777).toString(8)}`}</dd>
-        <dt className="text-fg-muted">Modified</dt>
-        <dd>{formatEpoch(file.mtime_sec)}</dd>
-      </dl>
-      {downloadUrl && (
-        <Button variant="default" size="default" asChild className="mt-4 w-full">
-          <a href={downloadUrl} download={file.name}>
-            <Download />
-            Download ({formatBytes(file.size)})
-          </a>
-        </Button>
-      )}
-    </Card>
-  );
-}
-
-function FsActionModal({
-  modal,
-  currentDir,
-  onClose,
-  onCreateFile,
-  onCreateFolder,
-  onRename,
-  onDelete,
-}: {
-  modal:
-    | { kind: "new-file" }
-    | { kind: "new-folder" }
-    | { kind: "rename"; entry: FsDirEntry }
-    | { kind: "delete"; entries: FsDirEntry[] };
-  currentDir: string;
-  onClose: () => void;
-  onCreateFile: (name: string) => Promise<void>;
-  onCreateFolder: (name: string) => Promise<void>;
-  onRename: (entry: FsDirEntry, to: string) => Promise<void>;
-  onDelete: (entries: FsDirEntry[]) => Promise<void>;
-}) {
-  const toast = useToast();
-  const initial =
-    modal.kind === "rename"
-      ? currentDir
-        ? `${currentDir}/${modal.entry.name}`
-        : modal.entry.name
-      : "";
-  const [value, setValue] = useState(initial);
-  const [busy, setBusy] = useState(false);
-
-  const run = async (fn: () => Promise<void>) => {
-    setBusy(true);
-    try {
-      await fn();
-      onClose();
-    } catch (err) {
-      toast.push(err instanceof Error ? err.message : "Operation failed", "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            {modal.kind === "new-file" && "Create new text file"}
-            {modal.kind === "new-folder" && "Create new folder"}
-            {modal.kind === "rename" && `Rename / move ${modal.entry.name}`}
-            {modal.kind === "delete" &&
-              `Delete ${modal.entries.length} item${modal.entries.length === 1 ? "" : "s"}?`}
-          </DialogTitle>
-        </DialogHeader>
-
-        {modal.kind === "delete" ? (
-          <>
-            <div className="p-4 text-xs text-fg-secondary">
-              {modal.entries.some((e) => e.kind === "dir")
-                ? "Selected directories and all files inside them will be deleted permanently."
-                : "Selected files will be deleted permanently."}
-            </div>
-            <DialogFooter>
-              <Button variant="secondary" size="default" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                size="default"
-                disabled={busy}
-                onClick={() => void run(() => onDelete(modal.entries))}
-              >
-                {busy ? "Deleting..." : "Delete"}
-              </Button>
-            </DialogFooter>
-          </>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const trimmed = value.trim().replace(/^\/+/, "");
-              if (!trimmed) return;
-              if (modal.kind === "new-file") void run(() => onCreateFile(trimmed));
-              else if (modal.kind === "new-folder") void run(() => onCreateFolder(trimmed));
-              else void run(() => onRename(modal.entry, trimmed));
-            }}
-          >
-            <div className="flex flex-col gap-2 p-4">
-              <Label htmlFor="fs-modal-path">
-                {modal.kind === "rename" ? "New relative path" : `Name inside /${currentDir || ""}`}
-              </Label>
-              <Input
-                id="fs-modal-path"
-                autoFocus
-                required
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                placeholder={modal.kind === "new-folder" ? "reports/q1" : "notes.md"}
-                className="font-mono"
-              />
-            </div>
-            <DialogFooter>
-              <Button variant="secondary" size="default" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button type="submit" variant="default" size="default" disabled={busy}>
-                {busy ? "Working..." : "Confirm"}
-              </Button>
-            </DialogFooter>
-          </form>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }

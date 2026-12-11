@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  FolderTree,
   KeyRound,
   Monitor,
   Network,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Server,
+  Terminal,
 } from "lucide-react";
 import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { Badge } from "@/components/ui/badge";
@@ -34,10 +36,12 @@ import {
   pingMachineApi,
 } from "./api";
 import { JoinTokensPanel, MintJoinTokenModal } from "./JoinTokensPanel";
+import { MachineFilesTab } from "./MachineFilesTab";
 import { OverviewTab } from "./OverviewTab";
 import { ServicesTab } from "./ServicesTab";
+import { TerminalTab } from "./TerminalTab";
 
-type MachineTabId = "overview" | "services";
+type MachineTabId = "overview" | "terminal" | "files" | "services";
 
 export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) {
   const { tenant = "", machine: routeMachine = "", tab: routeTab = "overview" } = useParams();
@@ -112,7 +116,10 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
         ? routeMachine
         : filteredMachines[0]?.slug ?? "";
 
-  const activeTab: MachineTabId = routeTab === "services" ? "services" : "overview";
+  const activeTab: MachineTabId =
+    routeTab === "terminal" || routeTab === "files" || routeTab === "services"
+      ? routeTab
+      : "overview";
 
   const detailQuery = useQuery({
     queryKey: ["machines", "detail", tenant, activeSlug],
@@ -154,6 +161,8 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
 
   const tabs: Array<{ id: MachineTabId; label: string; icon: React.ReactNode }> = [
     { id: "overview", label: "Overview & Leases", icon: <Server className="h-3.5 w-3.5" /> },
+    { id: "terminal", label: "Terminal", icon: <Terminal className="h-3.5 w-3.5" /> },
+    { id: "files", label: "Remote Files", icon: <FolderTree className="h-3.5 w-3.5" /> },
     { id: "services", label: "Services & Browser", icon: <Network className="h-3.5 w-3.5" /> },
   ];
 
@@ -388,7 +397,11 @@ export function MachinesPage({ mode = "fleet" }: { mode?: "fleet" | "tokens" }) 
                 ))}
               </div>
 
-              {activeTab === "services" ? (
+              {activeTab === "terminal" ? (
+                <TerminalTab tenant={tenant} detail={detail} />
+              ) : activeTab === "files" ? (
+                <MachineFilesTab tenant={tenant} detail={detail} />
+              ) : activeTab === "services" ? (
                 <ServicesTab tenant={tenant} detail={detail} />
               ) : (
                 <OverviewTab
