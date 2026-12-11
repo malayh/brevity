@@ -10,7 +10,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use brevity_core::auth::{AppScope, Capability};
+use brevity_core::auth::{AppScope, Capability, MachineScope};
 use brevity_core::error::BrevityError;
 
 use crate::control::audit::{record_audit, AuditEntry};
@@ -24,6 +24,7 @@ pub struct CachedToken {
     pub user_id: Option<Uuid>,
     pub agent_id: String,
     pub app_scopes: AppScope,
+    pub machine_scopes: MachineScope,
     pub capabilities: Vec<Capability>,
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -87,6 +88,13 @@ impl FromRequestParts<AppState> for Principal {
             return Ok(Principal::RootAdmin { user_id: None });
         }
 
+        if bearer.starts_with("brv_join_") || bearer.starts_with("brv_mach_") {
+            return Err(BrevityError::Forbidden(
+                "machine credentials cannot access user or agent endpoints".to_owned(),
+            )
+            .into());
+        }
+
         if bearer.starts_with("brv_") {
             let cached = resolve_bearer_token(state, bearer).await?;
             return Ok(Principal::Token(cached));
@@ -119,7 +127,7 @@ pub async fn resolve_bearer_token(
         return Ok(cached);
     }
     let row = sqlx::query(
-        "SELECT tk.id, tk.tenant_id, tk.user_id, tk.agent_id, tk.app_scopes, tk.capabilities, tk.expires_at \
+        "SELECT tk.id, tk.tenant_id, tk.user_id, tk.agent_id, tk.app_scopes, tk.machine_scopes, tk.capabilities, tk.expires_at \
          FROM tokens tk \
          JOIN tenants te ON te.id = tk.tenant_id \
          WHERE tk.token_hash = $1 \
@@ -136,6 +144,9 @@ pub async fn resolve_bearer_token(
     let scopes_val: serde_json::Value = row.get("app_scopes");
     let app_scopes: AppScope = serde_json::from_value(scopes_val)
         .map_err(|e| BrevityError::Internal(format!("corrupt token app_scopes: {e}")))?;
+    let machine_scopes_val: serde_json::Value = row.get("machine_scopes");
+    let machine_scopes: MachineScope = serde_json::from_value(machine_scopes_val)
+        .map_err(|e| BrevityError::Internal(format!("corrupt token machine_scopes: {e}")))?;
     let cap_strings: Vec<String> = row.get("capabilities");
     let capabilities = cap_strings
         .iter()
@@ -148,6 +159,7 @@ pub async fn resolve_bearer_token(
         user_id: row.get("user_id"),
         agent_id: row.get("agent_id"),
         app_scopes,
+        machine_scopes,
         capabilities,
         expires_at: row.get("expires_at"),
     };

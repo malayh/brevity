@@ -1,0 +1,325 @@
+syntax = "proto3";
+
+package brevity.machine.v1;
+
+import "fs.proto";
+
+service MachineService {
+  rpc Session(stream MachineFrame) returns (stream ServerFrame);
+}
+
+message FsRootInfo {
+  string name = 1;
+  bool read_only = 2;
+}
+
+message ServiceInfo {
+  string name = 1;
+  string protocol = 2;
+  bool builtin = 3;
+}
+
+message Hello {
+  string os = 1;
+  string arch = 2;
+  string hostname = 3;
+  string agent_version = 4;
+  repeated string tags = 5;
+  string apps_json = 6;
+  repeated string offered_capabilities = 7;
+  repeated FsRootInfo fs_roots = 8;
+  repeated ServiceInfo services = 9;
+  string system_info_json = 10;
+}
+
+message Welcome {
+  string machine_id = 1;
+  string slug = 2;
+  uint32 heartbeat_interval_secs = 3;
+}
+
+message CapabilitiesUpdate {
+  repeated string tags = 1;
+  string apps_json = 2;
+  repeated string offered_capabilities = 3;
+  repeated FsRootInfo fs_roots = 4;
+  repeated ServiceInfo services = 5;
+  string system_info_json = 6;
+}
+
+message Heartbeat {
+  string system_info_json = 1;
+}
+
+message Ping {
+  uint64 seq = 1;
+}
+
+message GracefulShutdown {
+  bool remove_if_ephemeral = 1;
+}
+
+message Revoked {
+  string reason = 1;
+}
+
+message ActorMeta {
+  string tenant_id = 1;
+  string user_id = 2;
+  string agent_id = 3;
+  string token_id = 4;
+  repeated string capabilities = 5;
+}
+
+message RpcError {
+  uint32 status_code = 1;
+  string code = 2;
+  int32 errno = 3;
+  string message = 4;
+}
+
+message DeleteRecursiveRequest {
+  string path = 1;
+}
+
+message FsOpRequest {
+  oneof op {
+    brevity.fs.v1.LookupRequest lookup = 1;
+    brevity.fs.v1.PathRequest get_attr = 2;
+    brevity.fs.v1.SetAttrRequest set_attr = 3;
+    brevity.fs.v1.ReadDirRequest read_dir_plus = 4;
+    brevity.fs.v1.MkdirRequest mkdir = 5;
+    brevity.fs.v1.PathRequest rmdir = 6;
+    brevity.fs.v1.PathRequest unlink = 7;
+    brevity.fs.v1.RenameRequest rename = 8;
+    brevity.fs.v1.SymlinkRequest symlink = 9;
+    brevity.fs.v1.PathRequest readlink = 10;
+    brevity.fs.v1.StatFsRequest stat_fs = 11;
+    brevity.fs.v1.OpenRequest open = 12;
+    brevity.fs.v1.ReadRequest read = 13;
+    brevity.fs.v1.WriteRequest write = 14;
+    brevity.fs.v1.HandleRequest flush = 15;
+    brevity.fs.v1.FsyncRequest fsync = 16;
+    brevity.fs.v1.HandleRequest release = 17;
+    brevity.fs.v1.FlockRequest flock = 18;
+    DeleteRecursiveRequest delete_recursive = 19;
+  }
+}
+
+message FsOpResponse {
+  oneof reply {
+    brevity.fs.v1.AttrResponse attr = 1;
+    brevity.fs.v1.ReadDirResponse read_dir = 2;
+    brevity.fs.v1.Empty empty = 3;
+    brevity.fs.v1.ReadlinkResponse readlink = 4;
+    brevity.fs.v1.StatFsResponse stat_fs = 5;
+    brevity.fs.v1.OpenResponse open = 6;
+    brevity.fs.v1.ReadResponse read = 7;
+    brevity.fs.v1.WriteResponse write = 8;
+  }
+}
+
+message EnvVar {
+  string key = 1;
+  string value = 2;
+}
+
+message ExecRunRequest {
+  repeated string cmd = 1;
+  bool shell = 2;
+  string cwd = 3;
+  repeated EnvVar env = 4;
+  bytes stdin = 5;
+  uint64 timeout_secs = 6;
+}
+
+message ExecRunResponse {
+  int32 exit_code = 1;
+  bytes stdout = 2;
+  bytes stderr = 3;
+  bool timed_out = 4;
+  uint64 duration_ms = 5;
+}
+
+message BrowserEnsureRequest {
+  optional bool headless_override = 1;
+}
+
+message BrowserEnsureResponse {
+  string service = 1;
+  uint32 remote_port = 2;
+  string browser = 3;
+  bool cdp_ready = 4;
+}
+
+message ScreenInfoRequest {}
+
+message ScreenInfoResponse {
+  uint32 width = 1;
+  uint32 height = 2;
+  string backend = 3;
+  bool control_enabled = 4;
+}
+
+message ScreenShotRequest {
+  string format = 1;
+  uint32 quality = 2;
+  uint32 max_width = 3;
+}
+
+message ScreenShotResponse {
+  bytes data = 1;
+  string content_type = 2;
+  uint32 screen_width = 3;
+  uint32 screen_height = 4;
+  uint32 image_width = 5;
+  uint32 image_height = 6;
+}
+
+message ScreenInputRequest {
+  string action = 1;
+  int32 x = 2;
+  int32 y = 3;
+  string button = 4;
+  int32 delta_x = 5;
+  int32 delta_y = 6;
+  string text = 7;
+  repeated string keys = 8;
+}
+
+message ClipboardGetRequest {}
+
+message ClipboardGetResponse {
+  string text = 1;
+}
+
+message ClipboardSetRequest {
+  string text = 1;
+}
+
+message UnaryRequest {
+  uint64 stream_id = 1;
+  ActorMeta actor = 2;
+  oneof payload {
+    FsOpRequest fs_op = 10;
+    ExecRunRequest exec_run = 11;
+    BrowserEnsureRequest browser_ensure = 12;
+    ScreenInfoRequest screen_info = 13;
+    ScreenShotRequest screen_shot = 14;
+    ScreenInputRequest screen_input = 15;
+    ClipboardGetRequest clipboard_get = 16;
+    ClipboardSetRequest clipboard_set = 17;
+  }
+}
+
+message UnaryResponse {
+  uint64 stream_id = 1;
+  oneof result {
+    RpcError error = 2;
+    FsOpResponse fs_reply = 10;
+    ExecRunResponse exec_reply = 11;
+    BrowserEnsureResponse browser_reply = 12;
+    ScreenInfoResponse screen_info_reply = 13;
+    ScreenShotResponse screen_shot_reply = 14;
+    brevity.fs.v1.Empty empty_ok = 15;
+    ClipboardGetResponse clipboard_reply = 16;
+  }
+}
+
+message PtyOpen {
+  repeated string cmd = 1;
+  string cwd = 2;
+  repeated EnvVar env = 3;
+  uint32 cols = 4;
+  uint32 rows = 5;
+}
+
+message ExecStreamOpen {
+  repeated string cmd = 1;
+  bool shell = 2;
+  string cwd = 3;
+  repeated EnvVar env = 4;
+  uint64 timeout_secs = 5;
+}
+
+message TunnelOpen {
+  string service = 1;
+  string target = 2;
+}
+
+message VncOpen {
+  bool view_only = 1;
+}
+
+message StreamOpen {
+  uint64 stream_id = 1;
+  ActorMeta actor = 2;
+  uint32 initial_window_bytes = 3;
+  oneof target {
+    PtyOpen pty = 10;
+    ExecStreamOpen exec_stream = 11;
+    TunnelOpen tunnel = 12;
+    VncOpen vnc = 13;
+  }
+}
+
+message StreamOpened {
+  uint64 stream_id = 1;
+  string meta_json = 2;
+}
+
+message StreamData {
+  uint64 stream_id = 1;
+  bytes data = 2;
+  uint32 credit_grant = 3;
+}
+
+message StreamResize {
+  uint64 stream_id = 1;
+  uint32 cols = 2;
+  uint32 rows = 3;
+}
+
+message StreamSignal {
+  uint64 stream_id = 1;
+  string signal = 2;
+}
+
+message StreamExit {
+  uint64 stream_id = 1;
+  int32 exit_code = 2;
+  string signal = 3;
+}
+
+message StreamClose {
+  uint64 stream_id = 1;
+  RpcError error = 2;
+}
+
+message MachineFrame {
+  oneof body {
+    Hello hello = 1;
+    CapabilitiesUpdate capabilities_update = 2;
+    Heartbeat heartbeat = 3;
+    GracefulShutdown graceful_shutdown = 4;
+    UnaryResponse unary_response = 5;
+    StreamOpened stream_opened = 6;
+    StreamData stream_data = 7;
+    StreamExit stream_exit = 8;
+    StreamClose stream_close = 9;
+  }
+}
+
+message ServerFrame {
+  oneof body {
+    Welcome welcome = 1;
+    Ping ping = 2;
+    Revoked revoked = 3;
+    UnaryRequest unary_request = 4;
+    StreamOpen stream_open = 5;
+    StreamData stream_data = 6;
+    StreamResize stream_resize = 7;
+    StreamSignal stream_signal = 8;
+    StreamClose stream_close = 9;
+  }
+}

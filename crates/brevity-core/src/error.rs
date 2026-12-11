@@ -17,6 +17,10 @@ pub enum BrevityError {
     MigrationDrift(String),
     #[error("unprocessable entity: {0}")]
     Unprocessable(String),
+    #[error("service unavailable: {0}")]
+    ServiceUnavailable(String),
+    #[error("gateway timeout: {0}")]
+    GatewayTimeout(String),
     #[error("internal error: {0}")]
     Internal(String),
 }
@@ -36,6 +40,8 @@ impl BrevityError {
             Self::NotFound(_) => 404,
             Self::Conflict(_) | Self::MigrationDrift(_) => 409,
             Self::Unprocessable(_) => 422,
+            Self::ServiceUnavailable(_) => 503,
+            Self::GatewayTimeout(_) => 504,
             Self::Internal(_) => 500,
         }
     }
@@ -49,6 +55,8 @@ impl BrevityError {
             Self::Conflict(_) => "conflict",
             Self::MigrationDrift(_) => "migration_drift",
             Self::Unprocessable(_) => "unprocessable_entity",
+            Self::ServiceUnavailable(_) => "machine_offline",
+            Self::GatewayTimeout(_) => "machine_timeout",
             Self::Internal(_) => "internal_error",
         }
     }

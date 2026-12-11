@@ -106,28 +106,7 @@ pub struct TenantSlug(String);
 
 impl TenantSlug {
     pub fn parse(raw: &str) -> Result<Self, BrevityError> {
-        let bytes = raw.as_bytes();
-        if !(3..=32).contains(&bytes.len()) {
-            return Err(BrevityError::Validation(format!(
-                "invalid tenant_slug '{raw}': length must be 3..=32"
-            )));
-        }
-        if !bytes[0].is_ascii_lowercase()
-            || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
-        {
-            return Err(BrevityError::Validation(format!(
-                "invalid tenant_slug '{raw}': must start with [a-z] and end with [a-z0-9]"
-            )));
-        }
-        if !bytes
-            .iter()
-            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-            || raw.contains("--")
-        {
-            return Err(BrevityError::Validation(format!(
-                "invalid tenant_slug '{raw}': allowed chars [a-z0-9-] with no '--'"
-            )));
-        }
+        validate_hyphen_slug("tenant_slug", raw, 3, 32)?;
         Ok(Self(raw.to_owned()))
     }
 
@@ -242,28 +221,7 @@ pub struct BucketName(String);
 
 impl BucketName {
     pub fn parse(raw: &str) -> Result<Self, BrevityError> {
-        let bytes = raw.as_bytes();
-        if !(3..=30).contains(&bytes.len()) {
-            return Err(BrevityError::Validation(format!(
-                "invalid bucket_name '{raw}': length must be 3..=30"
-            )));
-        }
-        if !bytes[0].is_ascii_lowercase()
-            || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
-        {
-            return Err(BrevityError::Validation(format!(
-                "invalid bucket_name '{raw}': must start with [a-z] and end with [a-z0-9]"
-            )));
-        }
-        if !bytes
-            .iter()
-            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-            || raw.contains("--")
-        {
-            return Err(BrevityError::Validation(format!(
-                "invalid bucket_name '{raw}': allowed chars [a-z0-9-] with no '--'"
-            )));
-        }
+        validate_hyphen_slug("bucket_name", raw, 3, 30)?;
         Ok(Self(raw.to_owned()))
     }
 
@@ -316,6 +274,197 @@ impl FromStr for TokenId {
         Uuid::parse_str(s)
             .map(Self)
             .map_err(|_| BrevityError::Validation(format!("invalid token_id '{s}'")))
+    }
+}
+
+fn validate_hyphen_slug(kind: &str, raw: &str, min: usize, max: usize) -> Result<(), BrevityError> {
+    let bytes = raw.as_bytes();
+    if !(min..=max).contains(&bytes.len()) {
+        return Err(BrevityError::Validation(format!(
+            "invalid {kind} '{raw}': length must be {min}..={max}"
+        )));
+    }
+    if !bytes[0].is_ascii_lowercase()
+        || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
+    {
+        return Err(BrevityError::Validation(format!(
+            "invalid {kind} '{raw}': must start with [a-z] and end with [a-z0-9]"
+        )));
+    }
+    if !bytes
+        .iter()
+        .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        || raw.contains("--")
+    {
+        return Err(BrevityError::Validation(format!(
+            "invalid {kind} '{raw}': allowed chars [a-z0-9-] with no '--'"
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MachineSlug(String);
+
+impl MachineSlug {
+    pub fn parse(raw: &str) -> Result<Self, BrevityError> {
+        validate_hyphen_slug("machine_slug", raw, 3, 32)?;
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for MachineSlug {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for MachineSlug {
+    type Err = BrevityError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for MachineSlug {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for MachineSlug {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ServiceName(String);
+
+impl ServiceName {
+    pub fn parse(raw: &str) -> Result<Self, BrevityError> {
+        let bytes = raw.as_bytes();
+        if !(2..=32).contains(&bytes.len()) {
+            return Err(BrevityError::Validation(format!(
+                "invalid service_name '{raw}': length must be 2..=32"
+            )));
+        }
+        if !bytes[0].is_ascii_lowercase()
+            || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
+        {
+            return Err(BrevityError::Validation(format!(
+                "invalid service_name '{raw}': must start with [a-z] and end with [a-z0-9]"
+            )));
+        }
+        if !bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+        {
+            return Err(BrevityError::Validation(format!(
+                "invalid service_name '{raw}': allowed chars [a-z0-9_-]"
+            )));
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn is_reserved(&self) -> bool {
+        matches!(self.0.as_str(), "cdp" | "vnc")
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ServiceName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for ServiceName {
+    type Err = BrevityError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for ServiceName {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for ServiceName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct MachineTag(String);
+
+impl MachineTag {
+    pub fn parse(raw: &str) -> Result<Self, BrevityError> {
+        let bytes = raw.as_bytes();
+        if !(1..=32).contains(&bytes.len()) {
+            return Err(BrevityError::Validation(format!(
+                "invalid machine_tag '{raw}': length must be 1..=32"
+            )));
+        }
+        if !matches!(bytes[0], b'a'..=b'z' | b'0'..=b'9') {
+            return Err(BrevityError::Validation(format!(
+                "invalid machine_tag '{raw}': must start with [a-z0-9]"
+            )));
+        }
+        if !bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'_' | b':' | b'-'))
+        {
+            return Err(BrevityError::Validation(format!(
+                "invalid machine_tag '{raw}': allowed chars [a-z0-9._:-]"
+            )));
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for MachineTag {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for MachineTag {
+    type Err = BrevityError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for MachineTag {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for MachineTag {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
     }
 }
 
@@ -392,5 +541,25 @@ mod tests {
         let max_app = AppSlug::parse("a23456789012345678901234567890").unwrap();
         let max_bucket = BucketName::parse("b23456789012345678901234567890").unwrap();
         assert_eq!(max_app.s3_virtual_bucket(&max_bucket).len(), 62);
+    }
+
+    #[test]
+    fn machine_identifiers_validation() {
+        assert!(MachineSlug::parse("malay-pc").is_ok());
+        assert!(MachineSlug::parse("ab").is_err());
+        assert!(MachineSlug::parse("bad--slug").is_err());
+        assert!(MachineSlug::parse("1pc").is_err());
+
+        let cdp = ServiceName::parse("cdp").unwrap();
+        assert!(cdp.is_reserved());
+        let ollama = ServiceName::parse("ollama_1").unwrap();
+        assert!(!ollama.is_reserved());
+        assert!(ServiceName::parse("a").is_err());
+        assert!(ServiceName::parse("bad-").is_err());
+
+        assert!(MachineTag::parse("gpu").is_ok());
+        assert!(MachineTag::parse("region:us-east.1").is_ok());
+        assert!(MachineTag::parse("-bad").is_err());
+        assert!(MachineTag::parse("UPPER").is_err());
     }
 }

@@ -10,8 +10,10 @@ use fuse3::raw::MountHandle;
 use fuse3::{Errno, FileType, MountOptions, Result, SetAttr};
 use futures_util::stream::{self, Iter};
 use tonic::metadata::MetadataValue;
-use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
+use tonic::transport::Channel;
 use tonic::{Request as TonicRequest, Status};
+
+use crate::grpc::build_grpc_endpoint;
 
 use brevity_proto::fs::fs_service_client::FsServiceClient;
 use brevity_proto::fs::{
@@ -655,20 +657,6 @@ impl PathFilesystem for BrevityFuseFs {
     }
 }
 
-fn build_grpc_endpoint(grpc_url: &str) -> AnyResult<Endpoint> {
-    let mut endpoint = Endpoint::from_shared(grpc_url.to_owned())?
-        .http2_keep_alive_interval(Duration::from_secs(30))
-        .keep_alive_while_idle(true);
-    if grpc_url.starts_with("https://") {
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let tls = ClientTlsConfig::new()
-            .with_webpki_roots()
-            .with_native_roots();
-        endpoint = endpoint.tls_config(tls)?;
-    }
-    Ok(endpoint)
-}
-
 fn to_system_time(sec: i64, nsec: u32) -> SystemTime {
     if sec >= 0 {
         UNIX_EPOCH + Duration::new(sec as u64, nsec)
@@ -692,17 +680,5 @@ fn status_to_errno(status: Status) -> Errno {
         tonic::Code::AlreadyExists => Errno::from(libc::EEXIST),
         tonic::Code::InvalidArgument => Errno::from(libc::EINVAL),
         _ => Errno::from(libc::EIO),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::build_grpc_endpoint;
-
-    #[test]
-    fn builds_http_and_https_grpc_endpoints() {
-        assert!(build_grpc_endpoint("http://127.0.0.1:50051").is_ok());
-        assert!(build_grpc_endpoint("https://fs.example.com").is_ok());
-        assert!(build_grpc_endpoint("https://fs.example.com:443").is_ok());
     }
 }

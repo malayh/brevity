@@ -9,7 +9,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use brevity_core::auth::{AppScope, Capability};
+use brevity_core::auth::{AppScope, Capability, MachineScope};
 use brevity_core::error::BrevityError;
 use brevity_core::ids::TokenId;
 
@@ -24,6 +24,8 @@ pub struct CreateTokenRequest {
     pub agent_id: String,
     pub name: Option<String>,
     pub app_scopes: AppScope,
+    #[serde(default)]
+    pub machine_scopes: MachineScope,
     pub capabilities: Vec<Capability>,
     pub expires_at: Option<DateTime<Utc>>,
 }
@@ -38,6 +40,7 @@ pub struct TokenMetadataView {
     pub token_prefix: String,
     pub s3_access_key: Option<String>,
     pub app_scopes: AppScope,
+    pub machine_scopes: MachineScope,
     pub capabilities: Vec<Capability>,
     pub expires_at: Option<DateTime<Utc>>,
     pub revoked_at: Option<DateTime<Utc>>,
@@ -115,12 +118,14 @@ pub async fn create_token(
 
     let scopes_json = serde_json::to_value(&req.app_scopes)
         .map_err(|e| BrevityError::Internal(format!("scope serialize failed: {e}")))?;
+    let machine_scopes_json = serde_json::to_value(&req.machine_scopes)
+        .map_err(|e| BrevityError::Internal(format!("machine scope serialize failed: {e}")))?;
     let cap_strings: Vec<String> = capabilities.iter().map(|c| c.to_string()).collect();
 
     let created_at: DateTime<Utc> = sqlx::query_scalar(
         "INSERT INTO tokens \
-         (id, tenant_id, user_id, agent_id, name, token_prefix, token_hash, s3_access_key, s3_secret_ciphertext, s3_secret_nonce, app_scopes, capabilities, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+         (id, tenant_id, user_id, agent_id, name, token_prefix, token_hash, s3_access_key, s3_secret_ciphertext, s3_secret_nonce, app_scopes, machine_scopes, capabilities, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
          RETURNING created_at",
     )
     .bind(token_id)
@@ -134,6 +139,7 @@ pub async fn create_token(
     .bind(&s3_ct)
     .bind(&s3_nonce)
     .bind(&scopes_json)
+    .bind(&machine_scopes_json)
     .bind(&cap_strings)
     .bind(req.expires_at)
     .fetch_one(&state.control_pool)
@@ -156,6 +162,7 @@ pub async fn create_token(
             meta: json!({
                 "name": name,
                 "app_scopes": scopes_json,
+                "machine_scopes": machine_scopes_json,
                 "capabilities": cap_strings,
             }),
         },
@@ -177,6 +184,7 @@ pub async fn create_token(
                 token_prefix,
                 s3_access_key,
                 app_scopes: req.app_scopes,
+                machine_scopes: req.machine_scopes,
                 capabilities,
                 expires_at: req.expires_at,
                 revoked_at: None,
@@ -195,7 +203,7 @@ pub async fn list_tokens(
     check_tenant_access(&state.control_pool, &principal, &tenant, TenantAccess::Read).await?;
 
     let rows = sqlx::query(
-        "SELECT id, tenant_id, user_id, agent_id, name, token_prefix, s3_access_key, app_scopes, capabilities, expires_at, revoked_at, created_at \
+        "SELECT id, tenant_id, user_id, agent_id, name, token_prefix, s3_access_key, app_scopes, machine_scopes, capabilities, expires_at, revoked_at, created_at \
          FROM tokens \
          WHERE tenant_id = $1 \
          ORDER BY created_at DESC",
@@ -210,6 +218,9 @@ pub async fn list_tokens(
         let scopes_val: serde_json::Value = row.get("app_scopes");
         let app_scopes: AppScope = serde_json::from_value(scopes_val)
             .map_err(|e| BrevityError::Internal(format!("corrupt token app_scopes: {e}")))?;
+        let machine_scopes_val: serde_json::Value = row.get("machine_scopes");
+        let machine_scopes: MachineScope = serde_json::from_value(machine_scopes_val)
+            .map_err(|e| BrevityError::Internal(format!("corrupt token machine_scopes: {e}")))?;
         let cap_strings: Vec<String> = row.get("capabilities");
         let capabilities = cap_strings
             .iter()
@@ -224,6 +235,7 @@ pub async fn list_tokens(
             token_prefix: row.get("token_prefix"),
             s3_access_key: row.get("s3_access_key"),
             app_scopes,
+            machine_scopes,
             capabilities,
             expires_at: row.get("expires_at"),
             revoked_at: row.get("revoked_at"),

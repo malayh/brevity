@@ -10,11 +10,13 @@ use clap::{Parser, Subcommand};
 use reqwest::Method;
 use serde_json::json;
 
-use brevity_core::auth::{AppScope, Capability};
-use brevity_core::ids::{AppSlug, BucketName};
+use brevity_core::auth::{AppScope, Capability, MachineScope};
+use brevity_core::ids::{AppSlug, BucketName, MachineSlug, MachineTag};
+use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
+use brevity_cli::machine::{daemon, service};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -86,6 +88,158 @@ enum Command {
         #[command(subcommand)]
         action: RecoveryAction,
     },
+    Machine {
+        #[command(subcommand)]
+        action: MachineAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineAction {
+    Token {
+        #[command(subcommand)]
+        action: MachineTokenAction,
+    },
+    Init {
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        api_url: Option<String>,
+        #[arg(long, default_value = "http://127.0.0.1:50051")]
+        grpc_url: String,
+        #[arg(long, default_value = "none")]
+        preset: String,
+        #[arg(long, default_value_t = false)]
+        ephemeral: bool,
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+        #[arg(long, default_value_t = false)]
+        force: bool,
+    },
+    Test {
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+    },
+    Join {
+        #[arg(long = "join-token", env = "BREVITY_JOIN_TOKEN")]
+        join_token: Option<String>,
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+    },
+    Daemon {
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+        #[arg(long = "join-token", env = "BREVITY_JOIN_TOKEN")]
+        join_token: Option<String>,
+    },
+    Reload {
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+    },
+    Ls {
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        tag: Option<String>,
+        #[arg(long)]
+        app: Option<String>,
+        #[arg(long)]
+        service: Option<String>,
+    },
+    Inspect {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Ping {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Revoke {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Lease {
+        #[command(subcommand)]
+        action: MachineLeaseAction,
+    },
+    Service {
+        #[command(subcommand)]
+        action: MachineServiceAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineTokenAction {
+    Create {
+        #[arg(long)]
+        tenant: String,
+        #[arg(long)]
+        name: String,
+        #[arg(long, default_value = "*")]
+        apps: String,
+        #[arg(long, value_delimiter = ',')]
+        forced_tags: Vec<String>,
+        #[arg(long, default_value_t = false)]
+        ephemeral_only: bool,
+        #[arg(long)]
+        max_uses: Option<i32>,
+        #[arg(long)]
+        expires_in_hours: Option<i64>,
+    },
+    Ls {
+        #[arg(long)]
+        tenant: String,
+    },
+    Revoke {
+        #[arg(long)]
+        tenant: String,
+        id: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineLeaseAction {
+    Acquire {
+        machine: String,
+        #[arg(long, default_value = "all")]
+        surface: String,
+        #[arg(long, default_value_t = 300)]
+        ttl: i64,
+        #[arg(long, default_value = "")]
+        reason: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Ls {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Release {
+        machine: String,
+        #[arg(long, default_value = "all")]
+        surface: String,
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineServiceAction {
+    Install {
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
+    },
+    Uninstall,
 }
 
 #[derive(Debug, Subcommand)]
@@ -247,6 +401,8 @@ enum TokenAction {
         name: Option<String>,
         #[arg(long)]
         apps: String,
+        #[arg(long, default_value = "inherit_apps")]
+        machines: String,
         #[arg(long, value_delimiter = ',')]
         caps: Vec<String>,
         #[arg(long)]
@@ -276,11 +432,27 @@ enum AuditAction {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    let is_machine_local = matches!(
+        cli.command,
+        Command::Machine {
+            action: MachineAction::Init { .. }
+                | MachineAction::Test { .. }
+                | MachineAction::Join { .. }
+                | MachineAction::Daemon { .. }
+                | MachineAction::Reload { .. }
+                | MachineAction::Service { .. }
+        }
+    );
+    let cli_config_arg = cli.config.clone();
     let cfg_path = match cli.config {
         Some(p) => p,
         None => CliConfig::default_path()?,
     };
-    let mut cfg = CliConfig::load(&cfg_path)?;
+    let mut cfg = if is_machine_local {
+        CliConfig::default()
+    } else {
+        CliConfig::load(&cfg_path)?
+    };
     let url = cli.url.unwrap_or_else(|| cfg.url.clone());
     let token = cli.token.or_else(|| cfg.token.clone());
 
@@ -353,10 +525,12 @@ async fn main() -> Result<()> {
                     agent,
                     name,
                     apps,
+                    machines,
                     caps,
                     expires_in_hours,
                 } => {
                     let app_scopes = AppScope::parse_spec(&apps)?;
+                    let machine_scopes = MachineScope::parse_spec(&machines)?;
                     let capabilities = caps
                         .iter()
                         .map(|c| c.trim().parse::<Capability>())
@@ -371,6 +545,7 @@ async fn main() -> Result<()> {
                                 "agent_id": agent,
                                 "name": name,
                                 "app_scopes": app_scopes,
+                                "machine_scopes": machine_scopes,
                                 "capabilities": capabilities,
                                 "expires_at": expires_at,
                             })),
@@ -791,7 +966,323 @@ async fn main() -> Result<()> {
             };
             println!("{}", serde_json::to_string_pretty(&resp)?);
         }
+        Command::Machine { action } => match action {
+            MachineAction::Token { action } => {
+                let client = ApiClient::new(url, token)?;
+                let resp = match action {
+                    MachineTokenAction::Create {
+                        tenant,
+                        name,
+                        apps,
+                        forced_tags,
+                        ephemeral_only,
+                        max_uses,
+                        expires_in_hours,
+                    } => {
+                        let app_scopes = AppScope::parse_spec(&apps)?;
+                        let mut valid_tags = Vec::new();
+                        for t in forced_tags {
+                            let tag = MachineTag::parse(t.trim())?;
+                            valid_tags.push(tag.as_str().to_owned());
+                        }
+                        let expires_at =
+                            expires_in_hours.map(|hours| Utc::now() + Duration::hours(hours));
+                        client
+                            .request(
+                                Method::POST,
+                                &format!("/v1/tenants/{tenant}/machine-tokens"),
+                                Some(json!({
+                                    "name": name,
+                                    "app_scopes": app_scopes,
+                                    "forced_tags": valid_tags,
+                                    "ephemeral_only": ephemeral_only,
+                                    "max_uses": max_uses,
+                                    "expires_at": expires_at,
+                                })),
+                                true,
+                            )
+                            .await?
+                    }
+                    MachineTokenAction::Ls { tenant } => {
+                        client
+                            .request(
+                                Method::GET,
+                                &format!("/v1/tenants/{tenant}/machine-tokens"),
+                                None,
+                                true,
+                            )
+                            .await?
+                    }
+                    MachineTokenAction::Revoke { tenant, id } => {
+                        client
+                            .request(
+                                Method::DELETE,
+                                &format!("/v1/tenants/{tenant}/machine-tokens/{id}"),
+                                None,
+                                true,
+                            )
+                            .await?
+                    }
+                };
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            MachineAction::Init {
+                name,
+                api_url,
+                grpc_url,
+                preset,
+                ephemeral,
+                machine_config,
+                force,
+            } => {
+                let slug = MachineSlug::parse(&name)?;
+                let preset_val = match preset.as_str() {
+                    "none" => MachinePreset::None,
+                    "full" => MachinePreset::Full,
+                    _ => return Err(anyhow!("preset must be 'none' or 'full'")),
+                };
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                if target_path.exists() && !force {
+                    return Err(anyhow!(
+                        "{} already exists (pass --force to overwrite)",
+                        target_path.display()
+                    ));
+                }
+                if let Some(parent) = target_path.parent() {
+                    if !parent.as_os_str().is_empty() {
+                        fs::create_dir_all(parent)?;
+                    }
+                }
+                let resolved_api = api_url.unwrap_or(url);
+                let content = MachinePolicy::default_template(
+                    &slug,
+                    &resolved_api,
+                    &grpc_url,
+                    preset_val,
+                    ephemeral,
+                );
+                fs::write(&target_path, content)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "ok",
+                        "config": target_path.display().to_string(),
+                        "machine": slug.as_str(),
+                        "preset": preset,
+                    }))?
+                );
+            }
+            MachineAction::Test { machine_config } => {
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                let summary = daemon::test_config(&target_path)?;
+                println!("{}", serde_json::to_string_pretty(&summary)?);
+            }
+            MachineAction::Join {
+                join_token,
+                machine_config,
+            } => {
+                let resolved_join = join_token
+                    .or_else(|| {
+                        token
+                            .as_deref()
+                            .filter(|t| t.starts_with("brv_join_"))
+                            .map(ToOwned::to_owned)
+                    })
+                    .ok_or_else(|| {
+                        anyhow!("provide --join-token brv_join_... (or --token brv_join_... / BREVITY_JOIN_TOKEN)")
+                    })?;
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                let policy = daemon::load_policy(&target_path)?;
+                let creds = daemon::enroll(&policy, &resolved_join, true).await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "enrolled",
+                        "machine_id": creds.machine_id,
+                        "tenant": creds.tenant_slug,
+                        "slug": creds.slug,
+                        "credentials_file": policy.credentials_file.display().to_string(),
+                    }))?
+                );
+            }
+            MachineAction::Daemon {
+                machine_config,
+                join_token,
+            } => {
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                daemon::run_daemon(target_path, join_token, None).await?;
+            }
+            MachineAction::Reload { machine_config } => {
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                let res = daemon::reload_daemon(&target_path)?;
+                println!("{}", serde_json::to_string_pretty(&res)?);
+            }
+            MachineAction::Ls {
+                tenant,
+                status,
+                tag,
+                app,
+                service,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let mut qs = Vec::new();
+                if let Some(t) = tenant {
+                    qs.push(format!("tenant={t}"));
+                }
+                if let Some(s) = status {
+                    qs.push(format!("status={s}"));
+                }
+                if let Some(t) = tag {
+                    qs.push(format!("tag={t}"));
+                }
+                if let Some(a) = app {
+                    qs.push(format!("app={a}"));
+                }
+                if let Some(s) = service {
+                    qs.push(format!("service={s}"));
+                }
+                let path = if qs.is_empty() {
+                    "/v1/machines".to_owned()
+                } else {
+                    format!("/v1/machines?{}", qs.join("&"))
+                };
+                let resp = client.request(Method::GET, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            MachineAction::Inspect { machine, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/machines/{machine}?tenant={t}"),
+                    None => format!("/v1/machines/{machine}"),
+                };
+                let resp = client.request(Method::GET, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            MachineAction::Ping {
+                machine,
+                tenant,
+                wait,
+            } => {
+                let client = ApiClient::new(url, token)?;
+                let mut qs = Vec::new();
+                if let Some(t) = tenant {
+                    qs.push(format!("tenant={t}"));
+                }
+                if wait > 0 {
+                    qs.push(format!("wait={wait}"));
+                }
+                let path = if qs.is_empty() {
+                    format!("/v1/machines/{machine}/ping")
+                } else {
+                    format!("/v1/machines/{machine}/ping?{}", qs.join("&"))
+                };
+                let resp = client.request(Method::POST, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            MachineAction::Revoke { machine, tenant } => {
+                let client = ApiClient::new(url, token)?;
+                let path = match tenant {
+                    Some(t) => format!("/v1/machines/{machine}?tenant={t}"),
+                    None => format!("/v1/machines/{machine}"),
+                };
+                let resp = client.request(Method::DELETE, &path, None, true).await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            MachineAction::Lease { action } => {
+                let client = ApiClient::new(url, token)?;
+                match action {
+                    MachineLeaseAction::Acquire {
+                        machine,
+                        surface,
+                        ttl,
+                        reason,
+                        tenant,
+                    } => {
+                        let path = match tenant {
+                            Some(t) => format!("/v1/machines/{machine}/leases?tenant={t}"),
+                            None => format!("/v1/machines/{machine}/leases"),
+                        };
+                        let resp = client
+                            .request(
+                                Method::POST,
+                                &path,
+                                Some(json!({
+                                    "surface": surface,
+                                    "ttl_secs": ttl,
+                                    "reason": reason,
+                                })),
+                                true,
+                            )
+                            .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineLeaseAction::Ls { machine, tenant } => {
+                        let path = match tenant {
+                            Some(t) => format!("/v1/machines/{machine}/leases?tenant={t}"),
+                            None => format!("/v1/machines/{machine}/leases"),
+                        };
+                        let resp = client.request(Method::GET, &path, None, true).await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineLeaseAction::Release {
+                        machine,
+                        surface,
+                        force,
+                        tenant,
+                    } => {
+                        let mut qs = Vec::new();
+                        if let Some(t) = tenant {
+                            qs.push(format!("tenant={t}"));
+                        }
+                        if force {
+                            qs.push("force=true".to_owned());
+                        }
+                        let path = if qs.is_empty() {
+                            format!("/v1/machines/{machine}/leases/{surface}")
+                        } else {
+                            format!("/v1/machines/{machine}/leases/{surface}?{}", qs.join("&"))
+                        };
+                        let _ = client
+                            .request_raw(Method::DELETE, &path, None, None)
+                            .await?;
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "released": surface,
+                                "machine": machine,
+                            }))?
+                        );
+                    }
+                }
+            }
+            MachineAction::Service { action } => match action {
+                MachineServiceAction::Install { machine_config } => {
+                    let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                    let res = service::install_service(&target_path)?;
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                }
+                MachineServiceAction::Uninstall => {
+                    let res = service::uninstall_service()?;
+                    println!("{}", serde_json::to_string_pretty(&res)?);
+                }
+            },
+        },
     }
 
     Ok(())
+}
+
+fn resolve_machine_config_path(
+    explicit: Option<PathBuf>,
+    cli_config: &Option<PathBuf>,
+) -> Result<PathBuf> {
+    if let Some(p) = explicit {
+        return Ok(p);
+    }
+    if std::env::var_os("BREVITY_CONFIG").is_none() {
+        if let Some(p) = cli_config {
+            return Ok(p.clone());
+        }
+    }
+    daemon::default_config_path()
 }

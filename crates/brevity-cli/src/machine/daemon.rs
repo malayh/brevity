@@ -1,0 +1,561 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use anyhow::{anyhow, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use tokio::sync::{mpsc, oneshot};
+use tokio_stream::wrappers::ReceiverStream;
+use tokio_stream::StreamExt;
+use tonic::metadata::MetadataValue;
+use tonic::{Code, Request};
+
+use brevity_core::machine_config::MachinePolicy;
+use brevity_proto::machine::machine_service_client::MachineServiceClient;
+use brevity_proto::machine::{
+    machine_frame, server_frame, unary_response, CapabilitiesUpdate, FsRootInfo, GracefulShutdown,
+    Heartbeat, Hello, MachineFrame, RpcError, ServiceInfo, StreamClose, UnaryResponse,
+};
+
+use crate::grpc::build_grpc_endpoint;
+use crate::machine::sysinfo::{collect_system_info, local_hostname};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MachineCredentials {
+    pub machine_id: String,
+    pub tenant_slug: String,
+    pub slug: String,
+    pub credential: String,
+    pub api_url: String,
+    pub grpc_url: String,
+}
+
+impl MachineCredentials {
+    pub fn load(path: &Path) -> Result<Self> {
+        let raw = fs::read_to_string(path)
+            .with_context(|| format!("failed to read machine credentials {}", path.display()))?;
+        toml::from_str(&raw)
+            .with_context(|| format!("invalid machine credentials {}", path.display()))
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let encoded = toml::to_string_pretty(self)?;
+        fs::write(path, encoded)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    }
+}
+
+pub fn default_config_path() -> Result<PathBuf> {
+    if let Ok(env_path) = std::env::var("BREVITY_MACHINE_CONFIG") {
+        if !env_path.trim().is_empty() {
+            return Ok(PathBuf::from(env_path));
+        }
+    }
+    let home = dirs::home_dir().ok_or_else(|| anyhow!("cannot determine home directory"))?;
+    Ok(home.join(".brevity").join("machine.toml"))
+}
+
+pub fn pid_file_path(config_path: &Path) -> PathBuf {
+    let dir = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    dir.join("machine.pid")
+}
+
+pub fn load_policy(config_path: &Path) -> Result<MachinePolicy> {
+    let raw = fs::read_to_string(config_path)
+        .with_context(|| format!("failed to read {}", config_path.display()))?;
+    let home = dirs::home_dir().ok_or_else(|| anyhow!("cannot determine home directory"))?;
+    let cfg_dir = config_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    MachinePolicy::parse_toml(&raw, &home, cfg_dir).map_err(|e| anyhow!(e))
+}
+
+pub fn test_config(config_path: &Path) -> Result<Value> {
+    let policy = load_policy(config_path)?;
+    let mut warnings = Vec::new();
+    if policy.fs.enabled {
+        for root in &policy.fs.roots {
+            if !root.path.exists() {
+                warnings.push(format!(
+                    "fs root '{}' path does not exist: {}",
+                    root.name,
+                    root.path.display()
+                ));
+            }
+        }
+    }
+    if !policy.ephemeral && !policy.credentials_file.exists() {
+        warnings.push(format!(
+            "credentials file not found yet ({}); run `brevity machine join --token ...`",
+            policy.credentials_file.display()
+        ));
+    }
+    Ok(json!({
+        "status": "ok",
+        "config": config_path.display().to_string(),
+        "machine": policy.name.as_str(),
+        "api_url": policy.api_url,
+        "grpc_url": policy.grpc_url,
+        "apps": policy.apps,
+        "tags": policy.tags,
+        "ephemeral": policy.ephemeral,
+        "offered_capabilities": policy.offered_capabilities(),
+        "fs_roots": policy.advertised_fs_roots(),
+        "services": policy.advertised_services(),
+        "warnings": warnings,
+    }))
+}
+
+pub async fn enroll(
+    policy: &MachinePolicy,
+    join_token: &str,
+    save_to_disk: bool,
+) -> Result<MachineCredentials> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let url = format!("{}/v1/machines/enroll", policy.api_url);
+    let body = json!({
+        "slug": policy.name.as_str(),
+        "ephemeral": policy.ephemeral,
+        "ephemeral_grace_secs": policy.ephemeral_grace_secs,
+        "hostname": local_hostname(),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "agent_version": env!("CARGO_PKG_VERSION"),
+        "tags": policy.tags.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
+        "app_scopes": policy.apps,
+    });
+    let resp = http
+        .post(&url)
+        .bearer_auth(join_token.trim())
+        .json(&body)
+        .send()
+        .await
+        .with_context(|| format!("enroll request failed: {url}"))?;
+    let status = resp.status();
+    let text = resp.text().await?;
+    if !status.is_success() {
+        return Err(anyhow!("enroll failed ({status}): {text}"));
+    }
+    let val: Value = serde_json::from_str(&text)?;
+    let creds = MachineCredentials {
+        machine_id: val["machine_id"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing machine_id"))?
+            .to_owned(),
+        tenant_slug: val["tenant_slug"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing tenant_slug"))?
+            .to_owned(),
+        slug: val["slug"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing slug"))?
+            .to_owned(),
+        credential: val["credential"]
+            .as_str()
+            .ok_or_else(|| anyhow!("missing credential"))?
+            .to_owned(),
+        api_url: policy.api_url.clone(),
+        grpc_url: policy.grpc_url.clone(),
+    };
+    if save_to_disk {
+        creds.save(&policy.credentials_file)?;
+    }
+    Ok(creds)
+}
+
+#[cfg(unix)]
+pub fn reload_daemon(config_path: &Path) -> Result<Value> {
+    let summary = test_config(config_path)?;
+    let pid_path = pid_file_path(config_path);
+    let pid_raw = fs::read_to_string(&pid_path)
+        .with_context(|| format!("daemon pid file not found at {}", pid_path.display()))?;
+    let pid: i32 = pid_raw
+        .trim()
+        .parse()
+        .with_context(|| format!("invalid pid in {}", pid_path.display()))?;
+    let rc = unsafe { libc::kill(pid, libc::SIGHUP) };
+    if rc != 0 {
+        return Err(anyhow!(
+            "failed to send SIGHUP to pid {pid}: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(json!({
+        "reloaded": true,
+        "pid": pid,
+        "machine": summary["machine"],
+        "offered_capabilities": summary["offered_capabilities"],
+    }))
+}
+
+#[cfg(not(unix))]
+pub fn reload_daemon(_config_path: &Path) -> Result<Value> {
+    Err(anyhow!("SIGHUP reload is supported on Unix platforms only"))
+}
+
+struct PidGuard {
+    path: PathBuf,
+}
+
+impl PidGuard {
+    fn create(path: PathBuf) -> Result<Self> {
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent)?;
+            }
+        }
+        fs::write(&path, format!("{}\n", std::process::id()))?;
+        Ok(Self { path })
+    }
+}
+
+impl Drop for PidGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+pub async fn run_daemon(
+    config_path: PathBuf,
+    join_token: Option<String>,
+    mut ready_tx: Option<oneshot::Sender<String>>,
+) -> Result<()> {
+    let initial_policy = load_policy(&config_path)?;
+    let creds = if !initial_policy.ephemeral && initial_policy.credentials_file.exists() {
+        MachineCredentials::load(&initial_policy.credentials_file)?
+    } else if let Some(tok) = join_token.filter(|s| !s.trim().is_empty()) {
+        enroll(&initial_policy, &tok, !initial_policy.ephemeral).await?
+    } else {
+        return Err(anyhow!(
+            "machine not enrolled: run `brevity machine join --token brv_join_...` or set BREVITY_JOIN_TOKEN"
+        ));
+    };
+
+    let _pid_guard = PidGuard::create(pid_file_path(&config_path))?;
+    let policy_lock = Arc::new(RwLock::new(initial_policy));
+    let mut backoff_secs: u64 = 1;
+
+    #[cfg(unix)]
+    let mut sighup = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup())?;
+    #[cfg(unix)]
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+
+    loop {
+        let grpc_url = {
+            let p = policy_lock.read().unwrap();
+            p.grpc_url.clone()
+        };
+        let connect_res = connect_once(
+            &grpc_url,
+            &creds,
+            &config_path,
+            &policy_lock,
+            &mut ready_tx,
+            #[cfg(unix)]
+            &mut sighup,
+            #[cfg(unix)]
+            &mut sigterm,
+        )
+        .await;
+
+        match connect_res {
+            Ok(SessionExit::Shutdown) => return Ok(()),
+            Ok(SessionExit::Revoked(reason)) => {
+                return Err(anyhow!("machine revoked: {reason}"));
+            }
+            Ok(SessionExit::Disconnected { saw_welcome }) => {
+                if saw_welcome {
+                    backoff_secs = 1;
+                }
+            }
+            Err(err) => {
+                if let Some(status) = err.downcast_ref::<tonic::Status>() {
+                    if status.code() == Code::Unauthenticated {
+                        return Err(anyhow!(
+                            "machine authentication rejected: {}",
+                            status.message()
+                        ));
+                    }
+                }
+                eprintln!("brevity machine reconnect error: {err}");
+            }
+        }
+
+        let jitter_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| (d.subsec_millis() % 500) as u64)
+            .unwrap_or(100);
+        let sleep_dur = Duration::from_secs(backoff_secs) + Duration::from_millis(jitter_ms);
+        backoff_secs = (backoff_secs * 2).min(30);
+
+        #[cfg(unix)]
+        {
+            tokio::select! {
+                _ = tokio::time::sleep(sleep_dur) => {}
+                _ = tokio::signal::ctrl_c() => return Ok(()),
+                _ = sigterm.recv() => return Ok(()),
+                _ = sighup.recv() => {
+                    try_reload_policy(&config_path, &policy_lock);
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            tokio::select! {
+                _ = tokio::time::sleep(sleep_dur) => {}
+                _ = tokio::signal::ctrl_c() => return Ok(()),
+            }
+        }
+    }
+}
+
+enum SessionExit {
+    Shutdown,
+    Revoked(String),
+    Disconnected { saw_welcome: bool },
+}
+
+async fn connect_once(
+    grpc_url: &str,
+    creds: &MachineCredentials,
+    config_path: &Path,
+    policy_lock: &Arc<RwLock<MachinePolicy>>,
+    ready_tx: &mut Option<oneshot::Sender<String>>,
+    #[cfg(unix)] sighup: &mut tokio::signal::unix::Signal,
+    #[cfg(unix)] sigterm: &mut tokio::signal::unix::Signal,
+) -> Result<SessionExit> {
+    let endpoint = build_grpc_endpoint(grpc_url)?;
+    let channel = endpoint.connect().await?;
+    let mut client = MachineServiceClient::new(channel).max_decoding_message_size(16 * 1024 * 1024);
+
+    let (tx, rx) = mpsc::channel::<MachineFrame>(128);
+    let hello = build_hello(&policy_lock.read().unwrap());
+    tx.send(MachineFrame {
+        body: Some(machine_frame::Body::Hello(hello)),
+    })
+    .await?;
+
+    let mut req = Request::new(ReceiverStream::new(rx));
+    let auth_val = MetadataValue::try_from(format!("Bearer {}", creds.credential))?;
+    req.metadata_mut().insert("authorization", auth_val);
+
+    let mut inbound = client.session(req).await?.into_inner();
+    let mut saw_welcome = false;
+
+    loop {
+        #[cfg(unix)]
+        let event = tokio::select! {
+            msg = inbound.next() => LoopEvent::Inbound(Box::new(msg)),
+            _ = sighup.recv() => LoopEvent::Reload,
+            _ = sigterm.recv() => LoopEvent::Shutdown,
+            _ = tokio::signal::ctrl_c() => LoopEvent::Shutdown,
+        };
+        #[cfg(not(unix))]
+        let event = tokio::select! {
+            msg = inbound.next() => LoopEvent::Inbound(Box::new(msg)),
+            _ = tokio::signal::ctrl_c() => LoopEvent::Shutdown,
+        };
+
+        match event {
+            LoopEvent::Shutdown => {
+                let remove_if_ephemeral = policy_lock.read().unwrap().ephemeral;
+                let _ = tx
+                    .send(MachineFrame {
+                        body: Some(machine_frame::Body::GracefulShutdown(GracefulShutdown {
+                            remove_if_ephemeral,
+                        })),
+                    })
+                    .await;
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                return Ok(SessionExit::Shutdown);
+            }
+            LoopEvent::Reload => {
+                if let Some(update) = try_reload_policy(config_path, policy_lock) {
+                    let _ = tx
+                        .send(MachineFrame {
+                            body: Some(machine_frame::Body::CapabilitiesUpdate(update)),
+                        })
+                        .await;
+                }
+            }
+            LoopEvent::Inbound(boxed) => match *boxed {
+                None => {
+                    return Ok(SessionExit::Disconnected { saw_welcome });
+                }
+                Some(Err(status)) => {
+                    if status.code() == Code::Unauthenticated {
+                        return Err(status.into());
+                    }
+                    return Ok(SessionExit::Disconnected { saw_welcome });
+                }
+                Some(Ok(frame)) => {
+                    let Some(body) = frame.body else {
+                        continue;
+                    };
+                    match body {
+                        server_frame::Body::Welcome(w) => {
+                            saw_welcome = true;
+                            eprintln!(
+                                "brevity machine connected: slug={} id={}",
+                                w.slug, w.machine_id
+                            );
+                            if let Some(tx_ready) = ready_tx.take() {
+                                let _ = tx_ready.send(w.slug);
+                            }
+                        }
+                        server_frame::Body::Ping(_) => {
+                            let sys_json = collect_system_info().to_string();
+                            if tx
+                                .send(MachineFrame {
+                                    body: Some(machine_frame::Body::Heartbeat(Heartbeat {
+                                        system_info_json: sys_json,
+                                    })),
+                                })
+                                .await
+                                .is_err()
+                            {
+                                return Ok(SessionExit::Disconnected { saw_welcome });
+                            }
+                        }
+                        server_frame::Body::Revoked(rev) => {
+                            return Ok(SessionExit::Revoked(rev.reason));
+                        }
+                        server_frame::Body::UnaryRequest(req) => {
+                            let _ = tx
+                                .send(MachineFrame {
+                                    body: Some(machine_frame::Body::UnaryResponse(UnaryResponse {
+                                        stream_id: req.stream_id,
+                                        result: Some(unary_response::Result::Error(RpcError {
+                                            status_code: 501,
+                                            code: "not_implemented".to_owned(),
+                                            errno: 0,
+                                            message: "operation not enabled in this daemon build"
+                                                .to_owned(),
+                                        })),
+                                    })),
+                                })
+                                .await;
+                        }
+                        server_frame::Body::StreamOpen(open) => {
+                            let _ = tx
+                                .send(MachineFrame {
+                                    body: Some(machine_frame::Body::StreamClose(StreamClose {
+                                        stream_id: open.stream_id,
+                                        error: Some(RpcError {
+                                            status_code: 501,
+                                            code: "not_implemented".to_owned(),
+                                            errno: 0,
+                                            message:
+                                                "stream target not enabled in this daemon build"
+                                                    .to_owned(),
+                                        }),
+                                    })),
+                                })
+                                .await;
+                        }
+                        server_frame::Body::StreamData(_)
+                        | server_frame::Body::StreamResize(_)
+                        | server_frame::Body::StreamSignal(_)
+                        | server_frame::Body::StreamClose(_) => {}
+                    }
+                }
+            },
+        }
+    }
+}
+
+enum LoopEvent {
+    Inbound(Box<Option<std::result::Result<brevity_proto::machine::ServerFrame, tonic::Status>>>),
+    Reload,
+    Shutdown,
+}
+
+fn try_reload_policy(
+    config_path: &Path,
+    policy_lock: &Arc<RwLock<MachinePolicy>>,
+) -> Option<CapabilitiesUpdate> {
+    match load_policy(config_path) {
+        Ok(updated) => {
+            let msg = build_capabilities_update(&updated);
+            *policy_lock.write().unwrap() = updated;
+            eprintln!("brevity machine reloaded {}", config_path.display());
+            Some(msg)
+        }
+        Err(err) => {
+            eprintln!("brevity machine reload rejected (keeping previous policy): {err}");
+            None
+        }
+    }
+}
+
+fn build_hello(policy: &MachinePolicy) -> Hello {
+    Hello {
+        os: std::env::consts::OS.to_owned(),
+        arch: std::env::consts::ARCH.to_owned(),
+        hostname: local_hostname(),
+        agent_version: env!("CARGO_PKG_VERSION").to_owned(),
+        tags: policy.tags.iter().map(|t| t.as_str().to_owned()).collect(),
+        apps_json: serde_json::to_string(&policy.apps).unwrap_or_else(|_| "{}".to_owned()),
+        offered_capabilities: policy.offered_capabilities(),
+        fs_roots: policy
+            .advertised_fs_roots()
+            .into_iter()
+            .map(|r| FsRootInfo {
+                name: r.name,
+                read_only: r.read_only,
+            })
+            .collect(),
+        services: policy
+            .advertised_services()
+            .into_iter()
+            .map(|s| ServiceInfo {
+                name: s.name,
+                protocol: s.protocol,
+                builtin: s.builtin,
+            })
+            .collect(),
+        system_info_json: collect_system_info().to_string(),
+    }
+}
+
+fn build_capabilities_update(policy: &MachinePolicy) -> CapabilitiesUpdate {
+    CapabilitiesUpdate {
+        tags: policy.tags.iter().map(|t| t.as_str().to_owned()).collect(),
+        apps_json: serde_json::to_string(&policy.apps).unwrap_or_else(|_| "{}".to_owned()),
+        offered_capabilities: policy.offered_capabilities(),
+        fs_roots: policy
+            .advertised_fs_roots()
+            .into_iter()
+            .map(|r| FsRootInfo {
+                name: r.name,
+                read_only: r.read_only,
+            })
+            .collect(),
+        services: policy
+            .advertised_services()
+            .into_iter()
+            .map(|s| ServiceInfo {
+                name: s.name,
+                protocol: s.protocol,
+                builtin: s.builtin,
+            })
+            .collect(),
+        system_info_json: collect_system_info().to_string(),
+    }
+}

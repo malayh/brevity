@@ -1,10 +1,14 @@
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
 use brevity_proto::fs::fs_service_server::FsServiceServer;
-use brevityd::{build_router, build_s3_router, pgproxy, AppState, Config, FsGrpcService};
+use brevity_proto::machine::machine_service_server::MachineServiceServer;
+use brevityd::{
+    build_router, build_s3_router, pgproxy, AppState, Config, FsGrpcService, MachineGrpcService,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -25,6 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = build_router(state.clone());
     let s3_app = build_s3_router(state.clone());
     let fs_svc = FsGrpcService::new(state.clone());
+    let machine_svc = MachineGrpcService::new(state.clone());
 
     let http_listener = TcpListener::bind(&bind_addr).await?;
     let pg_listener = TcpListener::bind(&pgproxy_addr).await?;
@@ -49,11 +54,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tokio::spawn(async move {
         if let Err(err) = tonic::transport::Server::builder()
+            .http2_keepalive_interval(Some(Duration::from_secs(20)))
+            .http2_keepalive_timeout(Some(Duration::from_secs(10)))
             .add_service(FsServiceServer::new(fs_svc))
+            .add_service(
+                MachineServiceServer::new(machine_svc).max_decoding_message_size(16 * 1024 * 1024),
+            )
             .serve(fs_grpc_addr)
             .await
         {
-            tracing::error!("fs grpc server stopped: {err}");
+            tracing::error!("grpc server stopped: {err}");
         }
     });
 

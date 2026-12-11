@@ -42,6 +42,8 @@ use crate::db::catalog::CatalogCache;
 use crate::db::roles::RolePoolCache;
 use crate::fs::grpc::FsHandleManager;
 use crate::fs::http as fs_http;
+use crate::machines;
+use crate::machines::registry::MachineRegistry;
 use crate::pgproxy::ActivePgSessions;
 use crate::pitr;
 use crate::ui;
@@ -61,6 +63,7 @@ pub struct AppState {
     pub blob_store: BlobStore,
     pub fs_handles: FsHandleManager,
     pub pitr_semaphore: Arc<tokio::sync::Semaphore>,
+    pub machines: MachineRegistry,
 }
 
 impl AppState {
@@ -105,6 +108,9 @@ impl AppState {
         let active_pg_sessions = ActivePgSessions::default();
         let fs_handles = FsHandleManager::spawn();
         let pitr_semaphore = Arc::new(tokio::sync::Semaphore::new(1));
+        machines::reaper::reconcile_online_on_startup(&control_pool).await?;
+        machines::reaper::spawn_ephemeral_reaper(control_pool.clone(), Duration::from_secs(15));
+        let machine_registry = MachineRegistry::new();
 
         Ok(Self {
             config,
@@ -120,6 +126,7 @@ impl AppState {
             blob_store,
             fs_handles,
             pitr_semaphore,
+            machines: machine_registry,
         })
     }
 }
@@ -246,6 +253,32 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/v1/tenants/{tenant}/recovery/{job_id}/promote",
             post(pitr::api::promote_recovery),
+        )
+        .route(
+            "/v1/tenants/{tenant}/machine-tokens",
+            post(machines::http::create_join_token).get(machines::http::list_join_tokens),
+        )
+        .route(
+            "/v1/tenants/{tenant}/machine-tokens/{id}",
+            delete(machines::http::revoke_join_token),
+        )
+        .route("/v1/machines/enroll", post(machines::http::enroll_machine))
+        .route("/v1/machines", get(machines::http::list_machines))
+        .route(
+            "/v1/machines/{machine}",
+            get(machines::http::get_machine).delete(machines::http::delete_machine),
+        )
+        .route(
+            "/v1/machines/{machine}/ping",
+            post(machines::http::ping_machine),
+        )
+        .route(
+            "/v1/machines/{machine}/leases",
+            post(machines::http::acquire_machine_lease).get(machines::http::list_machine_leases),
+        )
+        .route(
+            "/v1/machines/{machine}/leases/{surface}",
+            delete(machines::http::release_machine_lease),
         )
         .layer(TraceLayer::new_for_http())
         .with_state(state);
