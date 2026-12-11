@@ -27,6 +27,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
+import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,7 +40,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getSchemaApi, getTenantCatalogApi, listAuditApi, type ColumnSchema } from "@/lib/api";
+import {
+  getTenantCatalogApi,
+  listAuditApi,
+  type ColumnSchema,
+  type SchemaCatalog,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -89,13 +95,44 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
     staleTime: 30_000,
   });
 
-  const app = routeApp || tenantCatalogQuery.data?.apps[0]?.app.slug || "";
+  const allCatalogApps = tenantCatalogQuery.data?.apps ?? [];
+  const allAppSummaries = useMemo(() => allCatalogApps.map((a) => a.app), [allCatalogApps]);
+  const allAppSlugs = useMemo(() => allAppSummaries.map((a) => a.slug), [allAppSummaries]);
+  const { selected: selectedApps, setSelected: setSelectedApps, matches: appMatches, querySuffix } =
+    useAppFilter(allAppSlugs);
 
-  const schemaQuery = useQuery({
-    queryKey: ["schema", tenant, app],
-    queryFn: () => getSchemaApi(tenant, app),
-    enabled: Boolean(tenant && app),
-  });
+  const visibleCatalogApps = useMemo(
+    () => allCatalogApps.filter((entry) => appMatches(entry.app.slug)),
+    [allCatalogApps, appMatches],
+  );
+
+  const resolvedTarget = useMemo(() => {
+    if (routeApp) {
+      const appEntry = allCatalogApps.find((e) => e.app.slug === routeApp);
+      if (appEntry) {
+        const tbl =
+          (routeTable ? appEntry.tables.find((t) => t.name === routeTable) : null) ??
+          appEntry.tables[0] ??
+          null;
+        return { entry: appEntry, table: tbl };
+      }
+    }
+    for (const entry of visibleCatalogApps) {
+      if (entry.tables[0]) return { entry, table: entry.tables[0] };
+    }
+    return { entry: visibleCatalogApps[0] ?? allCatalogApps[0] ?? null, table: null };
+  }, [routeApp, routeTable, allCatalogApps, visibleCatalogApps]);
+
+  const app = resolvedTarget.entry?.app.slug ?? "";
+  const activeTable = resolvedTarget.table;
+  const catalog = useMemo<SchemaCatalog | undefined>(() => {
+    if (!resolvedTarget.entry) return undefined;
+    return {
+      app: resolvedTarget.entry.app.slug,
+      schema_version: resolvedTarget.entry.app.schema_version,
+      tables: resolvedTarget.entry.tables,
+    };
+  }, [resolvedTarget.entry]);
 
   const viewsQuery = useQuery({
     queryKey: ["ui", "views", tenant, app],
@@ -109,12 +146,10 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
     enabled: Boolean(tenant),
   });
 
-  const catalog = schemaQuery.data;
-  const tables = catalog?.tables ?? [];
-  const activeTable = useMemo(() => {
-    if (routeTable) return tables.find((t) => t.name === routeTable) ?? tables[0] ?? null;
-    return tables[0] ?? null;
-  }, [tables, routeTable]);
+  const totalVisibleTables = useMemo(
+    () => visibleCatalogApps.reduce((acc, e) => acc + e.tables.length, 0),
+    [visibleCatalogApps],
+  );
 
   const tableViews = useMemo(
     () => (viewsQuery.data ?? []).filter((v) => v.table_name === activeTable?.name),
@@ -295,12 +330,16 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               ? "SQL Console"
               : section === "schema"
                 ? "Schema ERD & Migrations"
-                : activeTable?.name || "Database"}
+                : activeTable
+                  ? `${app}.${activeTable.name}`
+                  : "Database"}
           </span>
-          <Badge variant="neutral" className="font-mono">
-            <Lock />
-            Schema v{catalog?.schema_version ?? "—"} · read-only
-          </Badge>
+          {section === "tables" && catalog && (
+            <Badge variant="neutral" className="font-mono">
+              <Lock />
+              {app} v{catalog.schema_version} · read-only
+            </Badge>
+          )}
           {lastAgentWrite && (
             <Badge variant="info">
               <Bot />
@@ -309,78 +348,117 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           )}
         </div>
 
-        {section === "tables" && activeTable && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
-              <Upload />
-              Import
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() =>
-                exportRowsCsv(
-                  activeTable.name,
-                  activeTable.columns.filter((c) => !hiddenCols.has(c.name)).map((c) => c.name),
-                  rows,
-                )
-              }
-            >
-              <Download />
-              CSV
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => exportRowsJson(activeTable.name, rows)}
-            >
-              JSON
-            </Button>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={() => setDrawerState({ isNew: true, row: null })}
-            >
-              <Plus />
-              Add row
-            </Button>
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <AppFilterDropdown
+            apps={allAppSummaries}
+            selected={selectedApps}
+            onChange={setSelectedApps}
+          />
+          {section === "tables" && activeTable && (
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+                <Upload />
+                Import
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  exportRowsCsv(
+                    activeTable.name,
+                    activeTable.columns.filter((c) => !hiddenCols.has(c.name)).map((c) => c.name),
+                    rows,
+                  )
+                }
+              >
+                <Download />
+                CSV
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => exportRowsJson(activeTable.name, rows)}
+              >
+                JSON
+              </Button>
+              <Button
+                variant="default"
+                size="sm"
+                onClick={() => setDrawerState({ isNew: true, row: null })}
+              >
+                <Plus />
+                Add row
+              </Button>
+            </>
+          )}
+        </div>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[196px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[224px]">
+        <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[216px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[240px]">
           <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            Tables ({tables.length})
+            Schemas &amp; tables ({totalVisibleTables})
           </div>
-          {tables.map((t) => {
-            const isAct = section === "tables" && t.name === activeTable?.name;
-            return (
-              <button
-                key={t.name}
-                type="button"
-                onClick={() => navigate(`/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(t.name)}`)}
-                className={cn(
-                  "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                  isAct
-                    ? "bg-selected font-medium text-fg"
-                    : "text-fg-secondary hover:bg-hover hover:text-fg",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <Table2 className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")} />
-                  <span className="truncate font-mono">{t.name}</span>
-                </span>
-                <span className="font-mono text-[10px] text-fg-muted tabular-nums">{t.row_estimate}</span>
-              </button>
-            );
-          })}
+          {visibleCatalogApps.length === 0 ? (
+            <div className="px-2 py-2 text-xs text-fg-muted">No app schemas in tenant.</div>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              {visibleCatalogApps.map((entry) => (
+                <div key={entry.app.id} className="flex flex-col gap-0.5">
+                  <div className="flex items-center justify-between px-2 py-0.5 font-mono text-[11px] font-semibold text-fg-muted">
+                    <span className="truncate">{entry.app.slug}</span>
+                    <span className="text-[10px]">v{entry.app.schema_version}</span>
+                  </div>
+                  {entry.tables.length === 0 ? (
+                    <div className="px-2 py-1 text-[11px] text-fg-muted">No tables</div>
+                  ) : (
+                    entry.tables.map((t) => {
+                      const isAct =
+                        section === "tables" &&
+                        entry.app.slug === app &&
+                        t.name === activeTable?.name;
+                      return (
+                        <button
+                          key={`${entry.app.slug}.${t.name}`}
+                          type="button"
+                          onClick={() =>
+                            navigate(
+                              `/${tenant}/db/${encodeURIComponent(entry.app.slug)}/tables/${encodeURIComponent(t.name)}${querySuffix}`,
+                            )
+                          }
+                          className={cn(
+                            "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+                            isAct
+                              ? "bg-selected font-medium text-fg"
+                              : "text-fg-secondary hover:bg-hover hover:text-fg",
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <Table2
+                              className={cn(
+                                "h-3.5 w-3.5 shrink-0",
+                                isAct ? "text-brand-fg" : "text-fg-muted",
+                              )}
+                            />
+                            <span className="truncate font-mono">{t.name}</span>
+                          </span>
+                          <span className="font-mono text-[10px] text-fg-muted tabular-nums">
+                            {t.row_estimate}
+                          </span>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
-          {activeTable && (
+          {activeTable && app && (
             <>
               <div className="mt-3 flex items-center justify-between px-2 py-1">
                 <span className="truncate text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-                  Saved views · {activeTable.name}
+                  Views · {activeTable.name}
                 </span>
                 <Button
                   variant="ghost"
@@ -393,7 +471,11 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               </div>
               <button
                 type="button"
-                onClick={() => navigate(`/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}`)}
+                onClick={() =>
+                  navigate(
+                    `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}${querySuffix}`,
+                  )
+                }
                 className={cn(
                   "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
                   section === "tables" && !activeView
@@ -412,7 +494,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                       type="button"
                       onClick={() =>
                         navigate(
-                          `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}`,
+                          `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}${querySuffix}`,
                         )
                       }
                       className={cn(
@@ -443,11 +525,11 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           )}
 
           <div className="mt-3 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            Tools
+            Tenant tools
           </div>
           <button
             type="button"
-            onClick={() => navigate(`/${tenant}/db/sql`)}
+            onClick={() => navigate(`/${tenant}/db/sql${querySuffix}`)}
             className={cn(
               "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
               section === "sql"
@@ -460,7 +542,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           </button>
           <button
             type="button"
-            onClick={() => navigate(`/${tenant}/db/schema`)}
+            onClick={() => navigate(`/${tenant}/db/schema${querySuffix}`)}
             className={cn(
               "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
               section === "schema"
@@ -475,25 +557,33 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
           {section === "sql" ? (
-            <SqlConsole tenant={tenant} app={app} defaultTable={activeTable?.name} />
+            <SqlConsole
+              tenant={tenant}
+              apps={allAppSummaries}
+              selectedApps={selectedApps}
+              defaultApp={app || undefined}
+              defaultTable={activeTable?.name}
+            />
           ) : section === "schema" ? (
-            catalog ? (
+            tenantCatalogQuery.isLoading ? (
+              <div className="grid flex-1 place-items-center text-xs text-fg-muted">
+                Loading schemas...
+              </div>
+            ) : (
               <SchemaErdView
-                tenant={tenant}
-                app={app}
-                catalog={catalog}
-                onJumpTable={(tableName) =>
-                  navigate(`/${tenant}/${app}/db/tables/${encodeURIComponent(tableName)}`)
+                apps={visibleCatalogApps}
+                onJumpTable={(targetApp, tableName) =>
+                  navigate(
+                    `/${tenant}/db/${encodeURIComponent(targetApp)}/tables/${encodeURIComponent(tableName)}${querySuffix}`,
+                  )
                 }
               />
-            ) : (
-              <div className="grid flex-1 place-items-center text-xs text-fg-muted">
-                Loading schema...
-              </div>
             )
           ) : !activeTable || !catalog ? (
             <div className="grid flex-1 place-items-center p-6 text-center text-xs text-fg-muted">
-              {schemaQuery.isLoading ? "Introspecting schema..." : "No tables found in this app schema."}
+              {tenantCatalogQuery.isLoading
+                ? "Introspecting schemas..."
+                : "No tables found across the selected apps."}
             </div>
           ) : (
             <>

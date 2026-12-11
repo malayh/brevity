@@ -41,6 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import type { AppSummaryView } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useToast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -58,13 +59,19 @@ const LazyMonaco = lazy(() =>
   import("@/components/MonacoCodeEditor").then((m) => ({ default: m.MonacoCodeEditor })),
 );
 
+const ALL_SCHEMAS = "__all__";
+
 export function SqlConsole({
   tenant,
-  app,
+  apps,
+  selectedApps,
+  defaultApp,
   defaultTable,
 }: {
   tenant: string;
-  app: string;
+  apps: AppSummaryView[];
+  selectedApps: string[];
+  defaultApp?: string;
   defaultTable?: string;
 }) {
   const { me } = useAuth();
@@ -72,8 +79,8 @@ export function SqlConsole({
   const toast = useToast();
 
   const queriesQuery = useQuery({
-    queryKey: ["ui", "queries", tenant, app],
-    queryFn: () => listSavedQueriesApi(tenant, app),
+    queryKey: ["ui", "queries", tenant],
+    queryFn: () => listSavedQueriesApi(tenant),
     enabled: Boolean(tenant),
   });
 
@@ -81,11 +88,14 @@ export function SqlConsole({
   const activeTenantRole = me?.tenants.find((t) => t.slug === tenant)?.role;
   const isOwner = activeTenantRole === "owner";
 
+  const initialSql =
+    defaultApp && defaultTable
+      ? `SELECT * FROM ${defaultApp}.${defaultTable} LIMIT 50;`
+      : "SELECT 1 AS ok;";
+
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [scope, setScope] = useState<"app" | "all">("app");
-  const [sql, setSql] = useState(
-    defaultTable ? `SELECT * FROM ${defaultTable} LIMIT 50;` : "SELECT 1 AS ok;",
-  );
+  const [scope, setScope] = useState<string>(ALL_SCHEMAS);
+  const [sql, setSql] = useState(initialSql);
   const [params, setParams] = useState<string[]>([]);
   const [timeoutMs, setTimeoutMs] = useState(30000);
   const [search, setSearch] = useState("");
@@ -98,15 +108,21 @@ export function SqlConsole({
   const [deleteTarget, setDeleteTarget] = useState<SavedQueryRecord | null>(null);
 
   useEffect(() => {
-    if (!activeId && defaultTable && sql === "SELECT 1 AS ok;") {
-      setSql(`SELECT * FROM ${defaultTable} LIMIT 50;`);
+    if (!activeId && defaultApp && defaultTable && sql === "SELECT 1 AS ok;") {
+      setSql(`SELECT * FROM ${defaultApp}.${defaultTable} LIMIT 50;`);
     }
-  }, [defaultTable]);
+  }, [defaultApp, defaultTable]);
 
   const filteredQueries = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return savedQueries.filter((sq) => !q || sq.name.toLowerCase().includes(q));
-  }, [savedQueries, search]);
+    return savedQueries.filter((sq) => {
+      if (q && !sq.name.toLowerCase().includes(q)) return false;
+      if (selectedApps.length > 0 && sq.app_slug && !selectedApps.includes(sq.app_slug)) {
+        return false;
+      }
+      return true;
+    });
+  }, [savedQueries, search, selectedApps]);
 
   const parseParamValue = (raw: string): unknown => {
     if (raw === "") return "";
@@ -127,7 +143,7 @@ export function SqlConsole({
       const targetSql = explain ? `EXPLAIN ${trimmed}` : trimmed;
       const res = await runSqlApi(
         tenant,
-        scope === "app" ? app : null,
+        scope === ALL_SCHEMAS ? null : scope,
         targetSql,
         params.map(parseParamValue),
         timeoutMs,
@@ -177,7 +193,11 @@ export function SqlConsole({
                 title="New query"
                 onClick={() => {
                   setActiveId(null);
-                  setSql(defaultTable ? `SELECT * FROM ${defaultTable} LIMIT 50;` : "SELECT 1;");
+                  setSql(
+                    defaultApp && defaultTable
+                      ? `SELECT * FROM ${defaultApp}.${defaultTable} LIMIT 50;`
+                      : "SELECT 1;",
+                  );
                   setParams([]);
                 }}
               >
@@ -221,7 +241,7 @@ export function SqlConsole({
                   onClick={() => {
                     setActiveId(sq.id);
                     setSql(sq.sql);
-                    setScope(sq.app_slug ? "app" : "all");
+                    setScope(sq.app_slug || ALL_SCHEMAS);
                     setParams(Array.isArray(sq.params) ? sq.params.map(String) : []);
                   }}
                   className={cn(
@@ -275,12 +295,19 @@ export function SqlConsole({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
-            <Tabs value={scope} onValueChange={(v) => setScope(v as "app" | "all")}>
-              <TabsList>
-                <TabsTrigger value="app">App: {app}</TabsTrigger>
-                <TabsTrigger value="all">All tenant apps</TabsTrigger>
-              </TabsList>
-            </Tabs>
+            <Select value={scope} onValueChange={setScope}>
+              <SelectTrigger uiSize="sm" aria-label="SQL execution schema" className="w-44 font-mono">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL_SCHEMAS}>All tenant schemas</SelectItem>
+                {apps.map((a) => (
+                  <SelectItem key={a.id} value={a.slug} className="font-mono">
+                    schema: {a.slug}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <Button variant="secondary" size="sm" onClick={() => setParams((p) => [...p, ""])}>
               <Plus />
@@ -476,11 +503,11 @@ export function SqlConsole({
       {saveModal && (
         <SaveQueryModal
           existing={saveModal.existing}
-          app={app}
+          apps={apps}
           defaultScope={scope}
           onClose={() => setSaveModal(null)}
           onSubmit={async ({ name, visibility, targetScope }) => {
-            const appSlug = targetScope === "app" ? app : null;
+            const appSlug = targetScope === ALL_SCHEMAS ? null : targetScope;
             if (saveModal.existing) {
               await updateSavedQueryApi(tenant, saveModal.existing.id, {
                 name,
@@ -543,25 +570,25 @@ export function SqlConsole({
 
 function SaveQueryModal({
   existing,
-  app,
+  apps,
   defaultScope,
   onClose,
   onSubmit,
 }: {
   existing: SavedQueryRecord | null;
-  app: string;
-  defaultScope: "app" | "all";
+  apps: AppSummaryView[];
+  defaultScope: string;
   onClose: () => void;
   onSubmit: (v: {
     name: string;
     visibility: ViewVisibility;
-    targetScope: "app" | "all";
+    targetScope: string;
   }) => Promise<void>;
 }) {
   const [name, setName] = useState(existing?.name || "Untitled query");
   const [visibility, setVisibility] = useState<ViewVisibility>(existing?.visibility || "shared");
-  const [targetScope, setTargetScope] = useState<"app" | "all">(
-    existing ? (existing.app_slug ? "app" : "all") : defaultScope,
+  const [targetScope, setTargetScope] = useState<string>(
+    existing ? (existing.app_slug || ALL_SCHEMAS) : defaultScope,
   );
   const [busy, setBusy] = useState(false);
 
@@ -615,16 +642,17 @@ function SaveQueryModal({
               </div>
               <div className="flex flex-col gap-1.5">
                 <Label>Scope</Label>
-                <Select
-                  value={targetScope}
-                  onValueChange={(v) => setTargetScope(v as "app" | "all")}
-                >
+                <Select value={targetScope} onValueChange={setTargetScope}>
                   <SelectTrigger uiSize="default">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="app">App: {app}</SelectItem>
-                    <SelectItem value="all">All tenant apps</SelectItem>
+                    <SelectItem value={ALL_SCHEMAS}>All tenant schemas</SelectItem>
+                    {apps.map((a) => (
+                      <SelectItem key={a.id} value={a.slug} className="font-mono">
+                        schema: {a.slug}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
