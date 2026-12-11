@@ -27,9 +27,11 @@ Brevity owns storage, tenancy isolation, capability tokens, migrations, and audi
 | gRPC `FsService` & `MachineService` | `50051` | POSIX filesystem transport for `brevity mount` and reverse tunnel for `brevity machine daemon` |
 | Tenant Web UI | `6623` | React + Tailwind tenant-first UI (`Overview`, `Files` + Monaco, read-only `Blobs`, multi-schema `Database` Studio, and `Machines` fleet with PTY, remote files, VNC, and leases) |
 
-## Quickstart (Docker Compose)
+## Quick Start
 
-Start the full server stack (`minio`, `minio-init`, `postgres`, `brevityd`, and `ui`):
+### Try Locally With Docker Compose
+
+Start the full local stack (`minio`, `minio-init`, `postgres`, `brevityd`, and `ui`):
 
 ```bash
 cp .env.example .env
@@ -38,23 +40,21 @@ curl -sf http://127.0.0.1:8080/healthz
 curl -sf http://127.0.0.1:6623/healthz
 ```
 
-Open the Tenant Web UI at `http://127.0.0.1:6623` and sign in with any tenant user account (admin accounts have no web UI).
-
 Expected health response:
 
 ```json
 {"db":"ok","s3":"ok","fs":"ok"}
 ```
 
-Run the example agent container to verify every storage surface from inside a container:
+Run the example agent container to verify every storage surface and machine flow end to end:
 
 ```bash
 docker compose --profile demo run --rm agent
 ```
 
-The demo container runs [example/agent/run_demo.sh](example/agent/run_demo.sh) against [example/crm.brevity](example/crm.brevity) and an ephemeral `demo-machine` worker container. It creates a tenant, mints a capability token, applies the CRM manifest, and tests Auto-CRUD REST, raw SQL, TLS `psql`, HTTP Blob, presigned URLs, Python `boto3` S3, HTTP FS, Linux FUSE `brevity mount` with `git commit`, PITR, Brevity Machines (join, exec, remote FS, service tunnel), and the audit log.
+Open the Tenant Web UI at `http://127.0.0.1:6623` and sign in with any tenant user account.
 
-## Install CLI
+### Install the CLI and Connect a Machine
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/malayh/brevity/main/scripts/install.sh | sh
@@ -62,7 +62,23 @@ brevity login
 brevity machine setup
 ```
 
+### How-To Guides
+
+See [docs/how-to.md](docs/how-to.md) for full task guides:
+
+- [Self-Host Brevity in Production](docs/how-to.md#self-host-brevity-in-production) — GHCR images, Caddy HTTPS, any S3 backend, separate backup bucket, Docker volumes, and `pgBackRest`.
+- [Create the First Tenant, User, and CLI Login](docs/how-to.md#create-the-first-tenant-user-and-cli-login) — bootstrap a tenant and `owner` user, install `brevity`, and log in once with a non-expiring personal CLI token.
+- [Connect and Manage a Machine](docs/how-to.md#connect-and-manage-a-machine) — personal PC wizard, headless Linux servers, ephemeral worker pools, temporary pause, upgrades, and revoke.
+- [Give a Container Full Access to Files, Blobs, Database, and Machines](docs/how-to.md#give-a-container-full-access-to-files-blobs-database-and-machines) — mint a scoped token, mount files with FUSE, and wire DB, S3, and machines.
+- [Control a Running Browser Over CDP](docs/how-to.md#control-a-running-browser-over-cdp) — attach to an already-running Brave or Chrome (`136+` `DevToolsActivePort`), run an isolated browser profile, and coordinate with leases.
+- [Expose Local Services and Desktop VNC](docs/how-to.md#expose-local-services-and-desktop-vnc) — tunnel Ollama, dev servers, or Unix sockets, and access VNC screen and clipboard.
+- [Create and Evolve an App with Manifests](docs/how-to.md#create-and-evolve-an-app-with-manifests) — write a `.brevity` manifest, apply incremental migrations, and manage records in the Tenant Web UI.
+- [Recover From Agent Mistakes](docs/how-to.md#recover-from-agent-mistakes) — revoke a token immediately, inspect the audit log, stage Point-in-Time Recovery, and promote to live.
+- [Manage Users, Personal CLI Tokens, and Agent Scopes](docs/how-to.md#manage-users-personal-cli-tokens-and-agent-scopes) — add tenant users, switch default tenants, revoke CLI tokens, and scope agents by app, machine, or tag.
+
 ## Documentation
+
+- [How-To Guide](docs/how-to.md) — production self-hosting, machine setup, container access, browser CDP, and recovery recipes.
 
 - [Quickstart Guide](docs/quickstart.md) — start Brevity, install the CLI, apply your first app, and connect an agent container.
 - [Manifest Reference](docs/manifest.md) — `.brevity` v1 TOML schema, `sql_file`, checksum drift rules, and migrations.
