@@ -278,6 +278,24 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/machines/{machine}/pty", get(machines::exec::pty_ws))
         .route(
+            "/v1/machines/{machine}/fs/list",
+            get(machines::fs_http::list_dir),
+        )
+        .route(
+            "/v1/machines/{machine}/fs/file/{*path}",
+            get(machines::fs_http::read_file)
+                .put(machines::fs_http::write_file)
+                .delete(machines::fs_http::delete_path),
+        )
+        .route(
+            "/v1/machines/{machine}/fs/mkdir/{*path}",
+            post(machines::fs_http::mkdir_path),
+        )
+        .route(
+            "/v1/machines/{machine}/fs/rename",
+            post(machines::fs_http::rename_path),
+        )
+        .route(
             "/v1/machines/{machine}/leases",
             post(machines::http::acquire_machine_lease).get(machines::http::list_machine_leases),
         )

@@ -519,7 +519,7 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
 
 ---
 
-### Phase 3 — Remote Machine Filesystem (HTTP FS + `brevity mount --machine` FUSE) · deps: P1 · IN PROGRESS
+### Phase 3 — Remote Machine Filesystem (HTTP FS + `brevity mount --machine` FUSE) · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/fs_jail.rs`:
@@ -541,15 +541,16 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
     - Writing to a `read_only = true` root fails even with a `machine:fs:write` token.
     - On Linux with `/dev/fuse`, `brevity mount /tmp/... --machine <slug>` mounts the remote machine's roots and supports standard `ls`, `cat`, file write, `mkdir`, and `rm` syscalls.
 - **Checklist:**
-  - [ ] Cross-platform `MachineFsJail` (Linux `openat2` + macOS `openat`/`F_GETPATH`) + handle manager
-  - [ ] `FsGrpcService` `x-brevity-machine` relay path
-  - [ ] `brevityd` HTTP machine FS endpoints (`Range`, `ETag`/`If-Match`, rename, recursive delete)
-  - [ ] `brevity mount --machine <slug>` and `brevity machine fs` CLI commands
-  - [ ] `p_machines_fs` integration + FUSE tests passing
+  - [x] Cross-platform `MachineFsJail` (Linux `openat2` + macOS `openat`/`F_GETPATH`) + handle manager
+  - [x] `FsGrpcService` `x-brevity-machine` relay path
+  - [x] `brevityd` HTTP machine FS endpoints (`Range`, `ETag`/`If-Match`, rename, recursive delete)
+  - [x] `brevity mount --machine <slug>` and `brevity machine fs` CLI commands
+  - [x] `p_machines_fs` integration + FUSE tests passing
+- **Deviation:** `p_machines_fs.rs` lives in `crates/brevity-cli/tests/` alongside `p4_fuse_mount.rs` to test the real daemon and FUSE mount in-process.
 
 ---
 
-### Phase 4 — Open Port Forwarding (`net:tunnel`) & Browser CDP Helper (`browser`) · deps: P1 · —
+### Phase 4 — Open Port Forwarding (`net:tunnel`) & Browser CDP Helper (`browser`) · deps: P1 · IN PROGRESS
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/net.rs`:

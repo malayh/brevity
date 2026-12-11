@@ -28,6 +28,7 @@ pub struct BrevityFuseFs {
     channel: Channel,
     token: String,
     app_prefix: Option<String>,
+    machine: Option<String>,
     cache_ttl: Duration,
     uid: u32,
     gid: u32,
@@ -38,6 +39,7 @@ impl BrevityFuseFs {
         grpc_url: &str,
         token: String,
         app_prefix: Option<String>,
+        machine: Option<String>,
         cache_ttl: Duration,
     ) -> AnyResult<Self> {
         let endpoint = build_grpc_endpoint(grpc_url)?;
@@ -48,6 +50,7 @@ impl BrevityFuseFs {
             channel,
             token,
             app_prefix,
+            machine,
             cache_ttl,
             uid,
             gid,
@@ -63,6 +66,11 @@ impl BrevityFuseFs {
         let val = MetadataValue::try_from(format!("Bearer {}", self.token))
             .map_err(|_| Errno::from(libc::EACCES))?;
         req.metadata_mut().insert("authorization", val);
+        if let Some(ref slug) = self.machine {
+            let mval =
+                MetadataValue::try_from(slug.as_str()).map_err(|_| Errno::from(libc::EINVAL))?;
+            req.metadata_mut().insert("x-brevity-machine", mval);
+        }
         Ok(req)
     }
 
@@ -129,7 +137,18 @@ pub async fn start_mount(
     app: Option<String>,
     cache_ttl: Duration,
 ) -> AnyResult<MountHandle> {
-    let fs = BrevityFuseFs::connect(grpc_url, token, app, cache_ttl).await?;
+    start_mount_with_machine(mountpoint, grpc_url, token, app, None, cache_ttl).await
+}
+
+pub async fn start_mount_with_machine(
+    mountpoint: &Path,
+    grpc_url: &str,
+    token: String,
+    app: Option<String>,
+    machine: Option<String>,
+    cache_ttl: Duration,
+) -> AnyResult<MountHandle> {
+    let fs = BrevityFuseFs::connect(grpc_url, token, app, machine, cache_ttl).await?;
     let mut opts = MountOptions::default();
     opts.fs_name("brevity")
         .write_back(false)

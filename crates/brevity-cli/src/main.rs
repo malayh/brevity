@@ -77,8 +77,10 @@ enum Command {
     },
     Mount {
         mountpoint: PathBuf,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "machine")]
         app: Option<String>,
+        #[arg(long, conflicts_with = "app")]
+        machine: Option<String>,
         #[arg(long, default_value = "http://127.0.0.1:50051")]
         grpc_url: String,
         #[arg(long, default_value_t = 1)]
@@ -200,6 +202,47 @@ enum MachineAction {
         cwd: Option<String>,
         #[arg(trailing_var_arg = true)]
         cmd: Vec<String>,
+    },
+    Fs {
+        #[command(subcommand)]
+        action: MachineFsAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineFsAction {
+    Ls {
+        machine: String,
+        path: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Cat {
+        machine: String,
+        path: String,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Put {
+        machine: String,
+        path: String,
+        file: PathBuf,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Rm {
+        machine: String,
+        path: String,
+        #[arg(long, default_value_t = false)]
+        recursive: bool,
+        #[arg(long)]
+        tenant: Option<String>,
+    },
+    Mkdir {
+        machine: String,
+        path: String,
+        #[arg(long)]
+        tenant: Option<String>,
     },
 }
 
@@ -910,6 +953,7 @@ async fn main() -> Result<()> {
         Command::Mount {
             mountpoint,
             app,
+            machine,
             grpc_url,
             cache_ttl,
         } => {
@@ -919,11 +963,12 @@ async fn main() -> Result<()> {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
                 fs::create_dir_all(&mountpoint)?;
-                let mut handle = brevity_cli::mount::start_mount(
+                let mut handle = brevity_cli::mount::start_mount_with_machine(
                     &mountpoint,
                     &grpc_url,
                     tok,
                     app,
+                    machine,
                     std::time::Duration::from_secs(cache_ttl),
                 )
                 .await?;
@@ -938,9 +983,9 @@ async fn main() -> Result<()> {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let _ = (mountpoint, app, grpc_url, cache_ttl);
+                let _ = (mountpoint, app, machine, grpc_url, cache_ttl);
                 return Err(anyhow!(
-                    "FUSE mount is only supported on Linux; use `brevity fs`"
+                    "FUSE mount is only supported on Linux; use `brevity fs` or `brevity machine fs`"
                 ));
             }
         }
@@ -1346,6 +1391,103 @@ async fn main() -> Result<()> {
                 .await?;
                 if code != 0 {
                     std::process::exit(code);
+                }
+            }
+            MachineAction::Fs { action } => {
+                let client = ApiClient::new(url, token)?;
+                match action {
+                    MachineFsAction::Ls {
+                        machine,
+                        path,
+                        tenant,
+                    } => {
+                        let mut qs = Vec::new();
+                        if let Some(t) = tenant {
+                            qs.push(format!("tenant={t}"));
+                        }
+                        if let Some(p) = path {
+                            qs.push(format!("path={p}"));
+                        }
+                        let ep = if qs.is_empty() {
+                            format!("/v1/machines/{machine}/fs/list")
+                        } else {
+                            format!("/v1/machines/{machine}/fs/list?{}", qs.join("&"))
+                        };
+                        let resp = client.request(Method::GET, &ep, None, true).await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineFsAction::Cat {
+                        machine,
+                        path,
+                        tenant,
+                    } => {
+                        let clean = path.trim_start_matches('/');
+                        let ep = match tenant {
+                            Some(t) => format!("/v1/machines/{machine}/fs/file/{clean}?tenant={t}"),
+                            None => format!("/v1/machines/{machine}/fs/file/{clean}"),
+                        };
+                        let resp = client.request_raw(Method::GET, &ep, None, None).await?;
+                        let bytes = resp.bytes().await?;
+                        std::io::stdout().write_all(&bytes)?;
+                    }
+                    MachineFsAction::Put {
+                        machine,
+                        path,
+                        file,
+                        tenant,
+                    } => {
+                        let clean = path.trim_start_matches('/');
+                        let data = fs::read(&file)?;
+                        let ep = match tenant {
+                            Some(t) => format!("/v1/machines/{machine}/fs/file/{clean}?tenant={t}"),
+                            None => format!("/v1/machines/{machine}/fs/file/{clean}"),
+                        };
+                        let resp = client
+                            .request_raw(Method::PUT, &ep, Some(data), None)
+                            .await?;
+                        let val: serde_json::Value = resp.json().await?;
+                        println!("{}", serde_json::to_string_pretty(&val)?);
+                    }
+                    MachineFsAction::Rm {
+                        machine,
+                        path,
+                        recursive,
+                        tenant,
+                    } => {
+                        let clean = path.trim_start_matches('/');
+                        let mut qs = Vec::new();
+                        if let Some(t) = tenant {
+                            qs.push(format!("tenant={t}"));
+                        }
+                        if recursive {
+                            qs.push("recursive=true".to_owned());
+                        }
+                        let ep = if qs.is_empty() {
+                            format!("/v1/machines/{machine}/fs/file/{clean}")
+                        } else {
+                            format!("/v1/machines/{machine}/fs/file/{clean}?{}", qs.join("&"))
+                        };
+                        let _ = client.request_raw(Method::DELETE, &ep, None, None).await?;
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({ "deleted": clean }))?
+                        );
+                    }
+                    MachineFsAction::Mkdir {
+                        machine,
+                        path,
+                        tenant,
+                    } => {
+                        let clean = path.trim_start_matches('/');
+                        let ep = match tenant {
+                            Some(t) => {
+                                format!("/v1/machines/{machine}/fs/mkdir/{clean}?tenant={t}")
+                            }
+                            None => format!("/v1/machines/{machine}/fs/mkdir/{clean}"),
+                        };
+                        let resp = client.request(Method::POST, &ep, None, true).await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
                 }
             }
         },

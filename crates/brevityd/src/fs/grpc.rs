@@ -22,12 +22,19 @@ use brevity_proto::fs::{
     ReadDirResponse, ReadRequest, ReadResponse, ReadlinkResponse, RenameRequest, SetAttrRequest,
     StatFsRequest, StatFsResponse, SymlinkRequest, WriteRequest, WriteResponse,
 };
+use brevity_proto::machine::{
+    fs_op_request, fs_op_response, unary_request, unary_response, FsOpRequest,
+};
 
 use crate::control::audit::OwnedAuditEntry;
-use crate::control::auth::{resolve_bearer_token, CachedToken};
+use crate::control::auth::{resolve_bearer_token, CachedToken, Principal};
 use crate::control::tenants::resolve_tenant;
 use crate::control::AppState;
 use crate::fs::jail::{AppJail, EntryKind, FsAttr, OpenOpts};
+use crate::machines::exec::build_actor_meta;
+use crate::machines::http::resolve_machine_access;
+use crate::machines::leases::check_lease_conflict;
+use crate::machines::MachineApiError;
 
 const MAX_IO_CHUNK: usize = 1024 * 1024;
 const HANDLE_IDLE_TTL: Duration = Duration::from_secs(600);
@@ -319,6 +326,91 @@ impl FsGrpcService {
         Ok(out)
     }
 
+    async fn relay_machine_fs<T>(
+        &self,
+        request: &Request<T>,
+        machine_slug: &str,
+        require_write: bool,
+        op: fs_op_request::Op,
+        audit_info: Option<(&str, String)>,
+    ) -> Result<fs_op_response::Reply, Status> {
+        let start = Instant::now();
+        let raw = request
+            .metadata()
+            .get("authorization")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| Status::unauthenticated("missing authorization metadata"))?;
+        let bearer = raw
+            .strip_prefix("Bearer ")
+            .ok_or_else(|| Status::unauthenticated("expected Bearer token"))?
+            .trim();
+        let tok = resolve_bearer_token(&self.state, bearer)
+            .await
+            .map_err(|e| Status::unauthenticated(e.to_string()))?;
+
+        let cap = if require_write {
+            Capability::MachineFsWrite
+        } else {
+            Capability::MachineFsRead
+        };
+        let principal = Principal::Token(tok.clone());
+        let (tenant, machine) =
+            resolve_machine_access(&self.state, &principal, None, machine_slug, cap)
+                .await
+                .map_err(machine_err_to_status)?;
+
+        if require_write {
+            check_lease_conflict(&self.state.control_pool, machine.id, &principal, "fs")
+                .await
+                .map_err(machine_err_to_status)?;
+        }
+
+        let Some(session) = self.state.machines.get(machine.id) else {
+            return Err(errno_status(libc::EHOSTUNREACH, "machine is offline"));
+        };
+
+        let actor = build_actor_meta(tenant.id, &principal);
+        let resp = self
+            .state
+            .machines
+            .call_unary(
+                &session,
+                actor,
+                unary_request::Payload::FsOp(FsOpRequest { op: Some(op) }),
+                Duration::from_secs(30),
+            )
+            .await
+            .map_err(|e| errno_status(libc::EIO, &e.to_string()))?;
+
+        let reply = match resp.result {
+            Some(unary_response::Result::FsReply(r)) => r
+                .reply
+                .ok_or_else(|| errno_status(libc::EIO, "empty machine fs reply"))?,
+            Some(unary_response::Result::Error(err)) => {
+                let code = if err.errno != 0 { err.errno } else { libc::EIO };
+                return Err(errno_status(code, &err.message));
+            }
+            _ => return Err(errno_status(libc::EIO, "unexpected machine fs reply")),
+        };
+
+        if let Some((action, res_path)) = audit_info {
+            self.state.audit_batcher.enqueue(OwnedAuditEntry {
+                tenant_id: Some(tok.tenant_id),
+                user_id: tok.user_id,
+                agent_id: Some(tok.agent_id),
+                token_id: Some(tok.id),
+                app_slug: None,
+                surface: "machine_fs",
+                action: action.to_owned(),
+                resource: format!("{}:{}", machine.slug, res_path),
+                status_code: 0,
+                latency_ms: start.elapsed().as_millis() as i32,
+                meta: json!({ "transport": "fuse_grpc" }),
+            });
+        }
+        Ok(reply)
+    }
+
     fn audit(
         &self,
         tok: &CachedToken,
@@ -349,6 +441,22 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<LookupRequest>,
     ) -> Result<Response<AttrResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    false,
+                    fs_op_request::Op::Lookup(req_body),
+                    None,
+                )
+                .await?
+            {
+                fs_op_response::Reply::Attr(a) => Ok(Response::new(a)),
+                _ => Err(errno_status(libc::EIO, "unexpected lookup reply")),
+            };
+        }
         let (tok, tid) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let joined = join_virtual_path(&req.parent, &req.name);
@@ -360,6 +468,22 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<PathRequest>,
     ) -> Result<Response<AttrResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    false,
+                    fs_op_request::Op::GetAttr(req_body),
+                    None,
+                )
+                .await?
+            {
+                fs_op_response::Reply::Attr(a) => Ok(Response::new(a)),
+                _ => Err(errno_status(libc::EIO, "unexpected getattr reply")),
+            };
+        }
         let (tok, tid) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let attr = self.getattr_inner(&tok, &tid, &req.path).await?;
@@ -370,6 +494,23 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<SetAttrRequest>,
     ) -> Result<Response<AttrResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let p = req_body.path.clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    true,
+                    fs_op_request::Op::SetAttr(req_body),
+                    Some(("setattr", p)),
+                )
+                .await?
+            {
+                fs_op_response::Reply::Attr(a) => Ok(Response::new(a)),
+                _ => Err(errno_status(libc::EIO, "unexpected setattr reply")),
+            };
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -396,6 +537,22 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<ReadDirRequest>,
     ) -> Result<Response<ReadDirResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    false,
+                    fs_op_request::Op::ReadDirPlus(req_body),
+                    None,
+                )
+                .await?
+            {
+                fs_op_response::Reply::ReadDir(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected readdir reply")),
+            };
+        }
         let (tok, tid) = self.auth(&request, false).await?;
         let req = request.into_inner();
         match parse_virtual_path(&req.path)? {
@@ -434,6 +591,23 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<MkdirRequest>,
     ) -> Result<Response<AttrResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let p = req_body.path.clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    true,
+                    fs_op_request::Op::Mkdir(req_body),
+                    Some(("mkdir", p)),
+                )
+                .await?
+            {
+                fs_op_response::Reply::Attr(a) => Ok(Response::new(a)),
+                _ => Err(errno_status(libc::EIO, "unexpected mkdir reply")),
+            };
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -461,6 +635,19 @@ impl FsService for FsGrpcService {
     }
 
     async fn rmdir(&self, request: Request<PathRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let p = req_body.path.clone();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                true,
+                fs_op_request::Op::Rmdir(req_body),
+                Some(("rmdir", p)),
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -486,6 +673,19 @@ impl FsService for FsGrpcService {
     }
 
     async fn unlink(&self, request: Request<PathRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let p = req_body.path.clone();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                true,
+                fs_op_request::Op::Unlink(req_body),
+                Some(("unlink", p)),
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -508,6 +708,19 @@ impl FsService for FsGrpcService {
     }
 
     async fn rename(&self, request: Request<RenameRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let label = format!("{}->{}", req_body.old_path, req_body.new_path);
+            self.relay_machine_fs(
+                &request,
+                &m,
+                true,
+                fs_op_request::Op::Rename(req_body),
+                Some(("rename", label)),
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -546,6 +759,23 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<SymlinkRequest>,
     ) -> Result<Response<AttrResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let p = req_body.link_path.clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    true,
+                    fs_op_request::Op::Symlink(req_body),
+                    Some(("symlink", p)),
+                )
+                .await?
+            {
+                fs_op_response::Reply::Attr(a) => Ok(Response::new(a)),
+                _ => Err(errno_status(libc::EIO, "unexpected symlink reply")),
+            };
+        }
         let start = Instant::now();
         let (tok, tid) = self.auth(&request, true).await?;
         let req = request.into_inner();
@@ -574,6 +804,22 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<PathRequest>,
     ) -> Result<Response<ReadlinkResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    false,
+                    fs_op_request::Op::Readlink(req_body),
+                    None,
+                )
+                .await?
+            {
+                fs_op_response::Reply::Readlink(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected readlink reply")),
+            };
+        }
         let (tok, tid) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let (app, rel) = match parse_virtual_path(&req.path)? {
@@ -593,6 +839,22 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<StatFsRequest>,
     ) -> Result<Response<StatFsResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    false,
+                    fs_op_request::Op::StatFs(req_body),
+                    None,
+                )
+                .await?
+            {
+                fs_op_response::Reply::StatFs(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected statfs reply")),
+            };
+        }
         let (tok, tid) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let app = match parse_virtual_path(&req.path)? {
@@ -630,6 +892,29 @@ impl FsService for FsGrpcService {
     }
 
     async fn open(&self, request: Request<OpenRequest>) -> Result<Response<OpenResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            let needs_write =
+                req_body.write || req_body.create || req_body.truncate || req_body.append;
+            let audit = if needs_write {
+                Some(("open_write", req_body.path.clone()))
+            } else {
+                None
+            };
+            return match self
+                .relay_machine_fs(
+                    &request,
+                    &m,
+                    needs_write,
+                    fs_op_request::Op::Open(req_body),
+                    audit,
+                )
+                .await?
+            {
+                fs_op_response::Reply::Open(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected open reply")),
+            };
+        }
         let start = Instant::now();
         let needs_write = {
             let r = request.get_ref();
@@ -677,6 +962,16 @@ impl FsService for FsGrpcService {
     }
 
     async fn read(&self, request: Request<ReadRequest>) -> Result<Response<ReadResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = *request.get_ref();
+            return match self
+                .relay_machine_fs(&request, &m, false, fs_op_request::Op::Read(req_body), None)
+                .await?
+            {
+                fs_op_response::Reply::Read(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected read reply")),
+            };
+        }
         let (tok, _) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let (file, _) = self
@@ -694,6 +989,16 @@ impl FsService for FsGrpcService {
         &self,
         request: Request<WriteRequest>,
     ) -> Result<Response<WriteResponse>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = request.get_ref().clone();
+            return match self
+                .relay_machine_fs(&request, &m, true, fs_op_request::Op::Write(req_body), None)
+                .await?
+            {
+                fs_op_response::Reply::Write(r) => Ok(Response::new(r)),
+                _ => Err(errno_status(libc::EIO, "unexpected write reply")),
+            };
+        }
         let (tok, _) = self.auth(&request, true).await?;
         let req = request.into_inner();
         if req.data.len() > MAX_IO_CHUNK {
@@ -708,6 +1013,18 @@ impl FsService for FsGrpcService {
     }
 
     async fn flush(&self, request: Request<HandleRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = *request.get_ref();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                false,
+                fs_op_request::Op::Flush(req_body),
+                None,
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let (tok, _) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let (file, _) = self
@@ -719,6 +1036,18 @@ impl FsService for FsGrpcService {
     }
 
     async fn fsync(&self, request: Request<FsyncRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = *request.get_ref();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                false,
+                fs_op_request::Op::Fsync(req_body),
+                None,
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let (tok, _) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let (file, _) = self
@@ -734,6 +1063,18 @@ impl FsService for FsGrpcService {
     }
 
     async fn release(&self, request: Request<HandleRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = *request.get_ref();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                false,
+                fs_op_request::Op::Release(req_body),
+                None,
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let (tok, _) = self.auth(&request, false).await?;
         let req = request.into_inner();
         self.state
@@ -743,6 +1084,18 @@ impl FsService for FsGrpcService {
     }
 
     async fn flock(&self, request: Request<FlockRequest>) -> Result<Response<Empty>, Status> {
+        if let Some(m) = machine_header(&request) {
+            let req_body = *request.get_ref();
+            self.relay_machine_fs(
+                &request,
+                &m,
+                false,
+                fs_op_request::Op::Flock(req_body),
+                None,
+            )
+            .await?;
+            return Ok(Response::new(Empty {}));
+        }
         let (tok, _) = self.auth(&request, false).await?;
         let req = request.into_inner();
         let op = LockOp::try_from(req.op).unwrap_or(LockOp::Unspecified);
@@ -852,6 +1205,38 @@ fn to_proto_attr(a: &FsAttr) -> FileAttr {
 fn io_to_status(err: io::Error) -> Status {
     let code = err.raw_os_error().unwrap_or(libc::EIO);
     errno_status(code, &err.to_string())
+}
+
+fn machine_header<T>(req: &Request<T>) -> Option<String> {
+    req.metadata()
+        .get("x-brevity-machine")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+}
+
+fn machine_err_to_status(err: MachineApiError) -> Status {
+    match err {
+        MachineApiError::Offline { machine, .. } => errno_status(
+            libc::EHOSTUNREACH,
+            &format!("machine '{machine}' is offline"),
+        ),
+        MachineApiError::Leased {
+            surface,
+            holder_agent_id,
+            ..
+        } => errno_status(
+            libc::EBUSY,
+            &format!("machine surface '{surface}' leased by '{holder_agent_id}'"),
+        ),
+        MachineApiError::Brevity(b) => match b.status_code() {
+            401 | 403 => errno_status(libc::EACCES, &b.to_string()),
+            404 => errno_status(libc::ENOENT, &b.to_string()),
+            400 => errno_status(libc::EINVAL, &b.to_string()),
+            _ => errno_status(libc::EIO, &b.to_string()),
+        },
+    }
 }
 
 fn errno_status(errno: i32, msg: &str) -> Status {

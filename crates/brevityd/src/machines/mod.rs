@@ -1,4 +1,5 @@
 pub mod exec;
+pub mod fs_http;
 pub mod grpc;
 pub mod http;
 pub mod leases;

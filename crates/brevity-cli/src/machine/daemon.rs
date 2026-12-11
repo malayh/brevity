@@ -25,6 +25,7 @@ use crate::grpc::build_grpc_endpoint;
 use crate::machine::exec::{
     handle_exec_run, handle_exec_stream, handle_pty_stream, DaemonStreamInput, ExecRuntime,
 };
+use crate::machine::fs_jail::MachineFsDispatcher;
 use crate::machine::sysinfo::{collect_system_info, local_hostname};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -363,6 +364,7 @@ async fn connect_once(
     let mut inbound = client.session(req).await?.into_inner();
     let mut saw_welcome = false;
     let exec_runtime = ExecRuntime::new();
+    let fs_dispatcher = MachineFsDispatcher::new();
     let active_streams: Arc<Mutex<HashMap<u64, mpsc::Sender<DaemonStreamInput>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let active_cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> =
@@ -451,11 +453,13 @@ async fn connect_once(
                             let policy_snapshot = policy_lock.read().unwrap().clone();
                             let tx_reply = tx.clone();
                             let runtime = exec_runtime.clone();
+                            let fs_disp = fs_dispatcher.clone();
                             let cancels = active_cancels.clone();
                             let (cancel_tx, cancel_rx) = oneshot::channel();
                             cancels.lock().unwrap().insert(stream_id, cancel_tx);
 
                             tokio::spawn(async move {
+                                let actor = req.actor;
                                 let resp = match req.payload {
                                     Some(unary_request::Payload::ExecRun(exec_req)) => {
                                         handle_exec_run(
@@ -466,6 +470,30 @@ async fn connect_once(
                                             cancel_rx,
                                         )
                                         .await
+                                    }
+                                    Some(unary_request::Payload::FsOp(fs_req)) => {
+                                        tokio::task::spawn_blocking(move || {
+                                            fs_disp.handle(
+                                                &policy_snapshot,
+                                                actor.as_ref(),
+                                                stream_id,
+                                                fs_req,
+                                            )
+                                        })
+                                        .await
+                                        .unwrap_or_else(
+                                            |e| UnaryResponse {
+                                                stream_id,
+                                                result: Some(unary_response::Result::Error(
+                                                    RpcError {
+                                                        status_code: 500,
+                                                        code: "fs_panic".to_owned(),
+                                                        errno: libc::EIO,
+                                                        message: format!("fs task failed: {e}"),
+                                                    },
+                                                )),
+                                            },
+                                        )
                                     }
                                     _ => UnaryResponse {
                                         stream_id,
@@ -586,6 +614,7 @@ async fn connect_once(
     for (_, in_tx) in active_streams.lock().unwrap().drain() {
         let _ = in_tx.try_send(DaemonStreamInput::Close);
     }
+    fs_dispatcher.clear_all();
     result
 }
 
