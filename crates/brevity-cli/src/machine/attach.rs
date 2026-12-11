@@ -163,12 +163,13 @@ impl AttachSession {
                     session.shutdown().await;
                     return Err(err.into());
                 }
-                match crate::mount::start_mount_with_machine(
+                match crate::mount::start_mount_full(
                     mount_dir,
                     &opts.grpc_url,
                     opts.token.clone(),
                     None,
                     Some(opts.machine.clone()),
+                    opts.tenant.clone(),
                     Duration::from_secs(1),
                 )
                 .await

@@ -13,7 +13,7 @@ use tonic::metadata::MetadataValue;
 use tonic::{Request, Response, Status};
 use uuid::Uuid;
 
-use brevity_core::auth::{has_capability, Capability};
+use brevity_core::auth::{has_capability, AppScope, Capability, MachineScope};
 use brevity_core::ids::{AppSlug, TenantUid};
 use brevity_proto::fs::fs_service_server::FsService;
 use brevity_proto::fs::{
@@ -27,8 +27,10 @@ use brevity_proto::machine::{
 };
 
 use crate::control::audit::OwnedAuditEntry;
-use crate::control::auth::{resolve_bearer_token, CachedToken, Principal};
-use crate::control::tenants::resolve_tenant;
+use crate::control::auth::{
+    authenticate_bearer, resolve_user_token_with_id, CachedToken, Principal,
+};
+use crate::control::tenants::{check_tenant_access, resolve_tenant, TenantAccess};
 use crate::control::AppState;
 use crate::fs::jail::{AppJail, EntryKind, FsAttr, OpenOpts};
 use crate::machines::exec::build_actor_meta;
@@ -267,28 +269,89 @@ impl FsGrpcService {
             .strip_prefix("Bearer ")
             .ok_or_else(|| Status::unauthenticated("expected Bearer token"))?
             .trim();
-        let tok = resolve_bearer_token(&self.state, bearer)
-            .await
-            .map_err(|e| Status::unauthenticated(e.to_string()))?;
-
-        let needed = if require_write {
-            Capability::FsWrite
+        let (principal, pat_id) = if bearer.starts_with("brv_pat_") {
+            let (p, id) = resolve_user_token_with_id(&self.state, bearer)
+                .await
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+            (p, Some(id))
         } else {
-            Capability::FsRead
+            let p = authenticate_bearer(&self.state, bearer)
+                .await
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+            (p, None)
         };
-        if !has_capability(&tok.capabilities, needed) {
-            return Err(errno_status(
-                libc::EACCES,
-                &format!("{needed} capability required"),
-            ));
-        }
 
-        let tenant = resolve_tenant(&self.state.control_pool, &tok.tenant_id.to_string())
-            .await
-            .map_err(|e| Status::internal(e.to_string()))?;
-        let tenant_uid =
-            TenantUid::parse(&tenant.uid).map_err(|e| Status::internal(e.to_string()))?;
-        Ok((tok, tenant_uid))
+        match principal {
+            Principal::Token(tok) => {
+                let needed = if require_write {
+                    Capability::FsWrite
+                } else {
+                    Capability::FsRead
+                };
+                if !has_capability(&tok.capabilities, needed) {
+                    return Err(errno_status(
+                        libc::EACCES,
+                        &format!("{needed} capability required"),
+                    ));
+                }
+
+                let tenant = resolve_tenant(&self.state.control_pool, &tok.tenant_id.to_string())
+                    .await
+                    .map_err(|e| Status::internal(e.to_string()))?;
+                let tenant_uid =
+                    TenantUid::parse(&tenant.uid).map_err(|e| Status::internal(e.to_string()))?;
+                Ok((tok, tenant_uid))
+            }
+            Principal::User { .. } | Principal::RootAdmin { .. } => {
+                let tenant_ident = req
+                    .metadata()
+                    .get("x-brevity-tenant")
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| {
+                        Status::invalid_argument(
+                            "x-brevity-tenant metadata required for user token",
+                        )
+                    })?;
+                let tenant = resolve_tenant(&self.state.control_pool, tenant_ident)
+                    .await
+                    .map_err(|e| Status::not_found(e.to_string()))?;
+                let access = if require_write {
+                    TenantAccess::MemberWrite
+                } else {
+                    TenantAccess::Read
+                };
+                check_tenant_access(&self.state.control_pool, &principal, &tenant, access)
+                    .await
+                    .map_err(|e| errno_status(libc::EACCES, &e.to_string()))?;
+                let tenant_uid =
+                    TenantUid::parse(&tenant.uid).map_err(|e| Status::internal(e.to_string()))?;
+                let actor = match &principal {
+                    Principal::User { email, .. } => format!("user:{email}"),
+                    Principal::RootAdmin { .. } => "root_admin".to_owned(),
+                    Principal::Token(_) => unreachable!(),
+                };
+                let tok = CachedToken {
+                    id: pat_id
+                        .or_else(|| principal.user_id())
+                        .unwrap_or_else(Uuid::nil),
+                    tenant_id: tenant.id,
+                    user_id: principal.user_id(),
+                    agent_id: actor,
+                    app_scopes: AppScope::All,
+                    machine_scopes: MachineScope::All,
+                    capabilities: vec![
+                        Capability::FsRead,
+                        Capability::FsWrite,
+                        Capability::MachineFsRead,
+                        Capability::MachineFsWrite,
+                    ],
+                    expires_at: None,
+                };
+                Ok((tok, tenant_uid))
+            }
+        }
     }
 
     async fn ensure_app_permitted(&self, tok: &CachedToken, app: &AppSlug) -> Result<(), Status> {
@@ -344,18 +407,31 @@ impl FsGrpcService {
             .strip_prefix("Bearer ")
             .ok_or_else(|| Status::unauthenticated("expected Bearer token"))?
             .trim();
-        let tok = resolve_bearer_token(&self.state, bearer)
-            .await
-            .map_err(|e| Status::unauthenticated(e.to_string()))?;
+        let (principal, pat_id) = if bearer.starts_with("brv_pat_") {
+            let (p, id) = resolve_user_token_with_id(&self.state, bearer)
+                .await
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+            (p, Some(id))
+        } else {
+            let p = authenticate_bearer(&self.state, bearer)
+                .await
+                .map_err(|e| Status::unauthenticated(e.to_string()))?;
+            (p, None)
+        };
+        let tenant_hdr = request
+            .metadata()
+            .get("x-brevity-tenant")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
 
         let cap = if require_write {
             Capability::MachineFsWrite
         } else {
             Capability::MachineFsRead
         };
-        let principal = Principal::Token(tok.clone());
         let (tenant, machine) =
-            resolve_machine_access(&self.state, &principal, None, machine_slug, cap)
+            resolve_machine_access(&self.state, &principal, tenant_hdr, machine_slug, cap)
                 .await
                 .map_err(machine_err_to_status)?;
 
@@ -395,10 +471,10 @@ impl FsGrpcService {
 
         if let Some((action, res_path)) = audit_info {
             self.state.audit_batcher.enqueue(OwnedAuditEntry {
-                tenant_id: Some(tok.tenant_id),
-                user_id: tok.user_id,
-                agent_id: Some(tok.agent_id),
-                token_id: Some(tok.id),
+                tenant_id: Some(tenant.id),
+                user_id: principal.user_id(),
+                agent_id: principal.agent_id().map(ToOwned::to_owned),
+                token_id: principal.token_id().or(pat_id),
                 app_slug: None,
                 surface: "machine_fs",
                 action: action.to_owned(),
@@ -423,7 +499,7 @@ impl FsGrpcService {
             tenant_id: Some(tok.tenant_id),
             user_id: tok.user_id,
             agent_id: Some(tok.agent_id.clone()),
-            token_id: Some(tok.id),
+            token_id: (!tok.id.is_nil()).then_some(tok.id),
             app_slug: Some(app.as_str().to_owned()),
             surface: "fs_grpc",
             action: action.to_owned(),

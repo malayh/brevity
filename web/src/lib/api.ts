@@ -2,6 +2,7 @@ declare global {
   interface Window {
     __BREVITY_CONFIG__?: {
       apiBaseUrl?: string;
+      grpcUrl?: string;
     };
   }
 }
@@ -31,6 +32,29 @@ export function getApiBaseUrl(): string {
   const fromWindow = window.__BREVITY_CONFIG__?.apiBaseUrl;
   const fromEnv = import.meta.env.VITE_API_URL as string | undefined;
   return (fromWindow || fromEnv || "http://localhost:8080").replace(/\/+$/, "");
+}
+
+export function getGrpcBaseUrl(): string {
+  const fromWindow = window.__BREVITY_CONFIG__?.grpcUrl;
+  if (fromWindow && fromWindow.trim()) {
+    return fromWindow.trim().replace(/\/+$/, "");
+  }
+  const api = getApiBaseUrl();
+  try {
+    const parsed = new URL(api);
+    const host = parsed.hostname;
+    if (host === "127.0.0.1" || host === "localhost" || host === "::1" || !host.includes(".")) {
+      return `http://${host}:50051`;
+    }
+    const grpcHost = host.startsWith("api.")
+      ? `grpc.${host.slice(4)}`
+      : host.startsWith("grpc.")
+        ? host
+        : `grpc.${host}`;
+    return `${parsed.protocol}//${grpcHost}${parsed.port ? `:${parsed.port}` : ""}`;
+  } catch {
+    return "http://127.0.0.1:50051";
+  }
 }
 
 export function getStoredToken(): string | null {

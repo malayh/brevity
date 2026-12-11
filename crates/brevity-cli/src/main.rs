@@ -1,4 +1,5 @@
 mod client;
+mod wizard;
 
 use std::fs;
 use std::io::Write;
@@ -15,7 +16,8 @@ use brevity_core::ids::{AppSlug, BucketName, MachineSlug, MachineTag};
 use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
-use crate::client::{ApiClient, CliConfig};
+use crate::client::{default_grpc_url_from_api, is_agent_token, ApiClient, CliConfig};
+use crate::wizard::{run_login, run_machine_setup, LoginOpts, MachineSetupOpts};
 use brevity_cli::machine::{attach, client_exec, client_screen, client_tunnel, daemon, service};
 
 #[derive(Debug, Parser)]
@@ -40,6 +42,16 @@ enum Command {
         password: Option<String>,
         #[arg(long)]
         root_key: Option<String>,
+        #[arg(long, env = "BREVITY_GRPC_URL")]
+        grpc_url: Option<String>,
+        #[arg(long, env = "BREVITY_TENANT")]
+        tenant: Option<String>,
+        #[arg(long)]
+        token_name: Option<String>,
+    },
+    Auth {
+        #[command(subcommand)]
+        action: AuthAction,
     },
     Tenant {
         #[command(subcommand)]
@@ -81,8 +93,10 @@ enum Command {
         app: Option<String>,
         #[arg(long, conflicts_with = "app")]
         machine: Option<String>,
-        #[arg(long, default_value = "http://127.0.0.1:50051")]
-        grpc_url: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, env = "BREVITY_GRPC_URL")]
+        grpc_url: Option<String>,
         #[arg(long, default_value_t = 1)]
         cache_ttl: u64,
     },
@@ -107,8 +121,8 @@ enum MachineAction {
         name: String,
         #[arg(long)]
         api_url: Option<String>,
-        #[arg(long, default_value = "http://127.0.0.1:50051")]
-        grpc_url: String,
+        #[arg(long, env = "BREVITY_GRPC_URL")]
+        grpc_url: Option<String>,
         #[arg(long, default_value = "none")]
         preset: String,
         #[arg(long, default_value_t = false)]
@@ -117,6 +131,28 @@ enum MachineAction {
         machine_config: Option<PathBuf>,
         #[arg(long, default_value_t = false)]
         force: bool,
+    },
+    Setup {
+        #[arg(long)]
+        name: Option<String>,
+        #[arg(long)]
+        api_url: Option<String>,
+        #[arg(long, env = "BREVITY_GRPC_URL")]
+        grpc_url: Option<String>,
+        #[arg(long = "join-token", env = "BREVITY_JOIN_TOKEN")]
+        join_token: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long)]
+        preset: Option<String>,
+        #[arg(long, default_value_t = false)]
+        no_service: bool,
+        #[arg(short = 'y', long = "non-interactive", default_value_t = false)]
+        non_interactive: bool,
+        #[arg(long, default_value_t = false)]
+        force: bool,
+        #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
+        machine_config: Option<PathBuf>,
     },
     Test {
         #[arg(short = 'f', long = "machine-config", env = "BREVITY_MACHINE_CONFIG")]
@@ -251,12 +287,8 @@ enum MachineAction {
         lease_surface: String,
         #[arg(long)]
         manifest_out: Option<PathBuf>,
-        #[arg(
-            long,
-            env = "BREVITY_GRPC_URL",
-            default_value = "http://127.0.0.1:50051"
-        )]
-        grpc_url: String,
+        #[arg(long, env = "BREVITY_GRPC_URL")]
+        grpc_url: Option<String>,
         #[arg(long)]
         tenant: Option<String>,
         #[arg(long, default_value_t = 0)]
@@ -391,7 +423,7 @@ enum MachineFsAction {
 enum MachineTokenAction {
     Create {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         #[arg(long)]
         name: String,
         #[arg(long, default_value = "*")]
@@ -407,11 +439,11 @@ enum MachineTokenAction {
     },
     Ls {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
     },
     Revoke {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         id: String,
     },
 }
@@ -458,7 +490,7 @@ enum MachineServiceAction {
 enum RecoveryAction {
     Start {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         #[arg(long)]
         target: String,
         #[arg(long)]
@@ -466,17 +498,17 @@ enum RecoveryAction {
     },
     Status {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         job_id: String,
     },
     Promote {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         job_id: String,
     },
     Cleanup {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         job_id: String,
     },
 }
@@ -597,16 +629,32 @@ enum DbAction {
 }
 
 #[derive(Debug, Subcommand)]
+enum AuthAction {
+    Status,
+    Tokens {
+        #[command(subcommand)]
+        action: AuthTokenAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum AuthTokenAction {
+    Ls,
+    Revoke { token_id: String },
+}
+
+#[derive(Debug, Subcommand)]
 enum TenantAction {
     Create { slug: String },
     Ls,
+    Use { slug: String },
 }
 
 #[derive(Debug, Subcommand)]
 enum TokenAction {
     Create {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         #[arg(long)]
         agent: String,
         #[arg(long)]
@@ -622,11 +670,11 @@ enum TokenAction {
     },
     Ls {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
     },
     Revoke {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         token_id: String,
     },
 }
@@ -635,7 +683,7 @@ enum TokenAction {
 enum AuditAction {
     Tail {
         #[arg(long)]
-        tenant: String,
+        tenant: Option<String>,
         #[arg(long, default_value_t = 50)]
         limit: i64,
     },
@@ -660,77 +708,142 @@ async fn main() -> Result<()> {
         Some(p) => p,
         None => CliConfig::default_path()?,
     };
-    let mut cfg = if is_machine_local {
+    let cfg = if is_machine_local {
         CliConfig::default()
     } else {
         CliConfig::load(&cfg_path)?
     };
-    let url = cli.url.unwrap_or_else(|| cfg.url.clone());
+    let explicit_url = cli.url;
+    let url = explicit_url.clone().unwrap_or_else(|| cfg.url.clone());
     let token = cli.token.or_else(|| cfg.token.clone());
+    let default_tenant = std::env::var("BREVITY_TENANT")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| cfg.tenant.clone());
+    let default_grpc_url = std::env::var("BREVITY_GRPC_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            if url == cfg.url {
+                cfg.grpc_url.clone()
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| default_grpc_url_from_api(&url));
+    let agent_tok = is_agent_token(token.as_deref());
+    let effective_tenant = |explicit: Option<String>| -> Option<String> {
+        explicit.or_else(|| {
+            if agent_tok {
+                None
+            } else {
+                default_tenant.clone()
+            }
+        })
+    };
 
     match cli.command {
         Command::Login {
             email,
             password,
             root_key,
+            grpc_url,
+            tenant,
+            token_name,
         } => {
-            let resolved_token = if let Some(key) = root_key {
-                key
-            } else {
-                let email =
-                    email.ok_or_else(|| anyhow!("provide --root-key or --email and --password"))?;
-                let password =
-                    password.ok_or_else(|| anyhow!("provide --password with --email"))?;
-                let client = ApiClient::new(url.clone(), None)?;
+            let out = run_login(LoginOpts {
+                url: explicit_url,
+                grpc_url,
+                email,
+                password,
+                root_key,
+                tenant,
+                token_name,
+                cfg,
+                cfg_path,
+            })
+            .await?;
+            println!("{}", serde_json::to_string_pretty(&out)?);
+        }
+        Command::Auth { action } => match action {
+            AuthAction::Status => {
+                let mut out = json!({
+                    "url": url,
+                    "grpc_url": default_grpc_url,
+                    "tenant": default_tenant,
+                    "config": cfg_path.display().to_string(),
+                    "authenticated": token.as_deref().is_some_and(|t| !t.is_empty()),
+                });
+                if token.as_deref().is_some_and(|t| !t.is_empty()) && !agent_tok {
+                    let client = ApiClient::new(url, token)?;
+                    if let Ok(me) = client.request(Method::GET, "/v1/auth/me", None, true).await {
+                        out["user"] = me.get("user").cloned().unwrap_or(serde_json::Value::Null);
+                        out["tenants"] = me
+                            .get("tenants")
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null);
+                    }
+                }
+                println!("{}", serde_json::to_string_pretty(&out)?);
+            }
+            AuthAction::Tokens { action } => {
+                let client = ApiClient::new(url, token)?;
+                let resp = match action {
+                    AuthTokenAction::Ls => {
+                        client
+                            .request(Method::GET, "/v1/auth/tokens", None, true)
+                            .await?
+                    }
+                    AuthTokenAction::Revoke { token_id } => {
+                        client
+                            .request(
+                                Method::DELETE,
+                                &format!("/v1/auth/tokens/{token_id}"),
+                                None,
+                                true,
+                            )
+                            .await?
+                    }
+                };
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+        },
+        Command::Tenant { action } => match action {
+            TenantAction::Create { slug } => {
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let resp = client
                     .request(
                         Method::POST,
-                        "/v1/auth/login",
-                        Some(json!({ "email": email, "password": password })),
-                        false,
+                        "/v1/tenants",
+                        Some(json!({ "slug": slug })),
+                        true,
                     )
                     .await?;
-                resp.get("token")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| anyhow!("missing token in login response"))?
-                    .to_owned()
-            };
-
-            cfg.url = url;
-            cfg.token = Some(resolved_token);
-            cfg.save(&cfg_path)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "status": "ok",
-                    "url": cfg.url,
-                    "config": cfg_path.display().to_string()
-                }))?
-            );
-        }
-        Command::Tenant { action } => {
-            let client = ApiClient::new(url, token)?;
-            let resp = match action {
-                TenantAction::Create { slug } => {
-                    client
-                        .request(
-                            Method::POST,
-                            "/v1/tenants",
-                            Some(json!({ "slug": slug })),
-                            true,
-                        )
-                        .await?
-                }
-                TenantAction::Ls => {
-                    client
-                        .request(Method::GET, "/v1/tenants", None, true)
-                        .await?
-                }
-            };
-            println!("{}", serde_json::to_string_pretty(&resp)?);
-        }
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            TenantAction::Ls => {
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
+                let resp = client
+                    .request(Method::GET, "/v1/tenants", None, true)
+                    .await?;
+                println!("{}", serde_json::to_string_pretty(&resp)?);
+            }
+            TenantAction::Use { slug } => {
+                let mut updated = cfg;
+                updated.tenant = Some(slug.clone());
+                updated.save(&cfg_path)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "status": "ok",
+                        "tenant": slug,
+                        "config": cfg_path.display().to_string(),
+                    }))?
+                );
+            }
+        },
         Command::Token { action } => {
-            let client = ApiClient::new(url, token)?;
+            let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
             let resp = match action {
                 TokenAction::Create {
                     tenant,
@@ -741,6 +854,7 @@ async fn main() -> Result<()> {
                     caps,
                     expires_in_hours,
                 } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     let app_scopes = AppScope::parse_spec(&apps)?;
                     let machine_scopes = MachineScope::parse_spec(&machines)?;
                     let capabilities = caps
@@ -766,6 +880,7 @@ async fn main() -> Result<()> {
                         .await?
                 }
                 TokenAction::Ls { tenant } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::GET,
@@ -776,6 +891,7 @@ async fn main() -> Result<()> {
                         .await?
                 }
                 TokenAction::Revoke { tenant, token_id } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::DELETE,
@@ -789,9 +905,10 @@ async fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&resp)?);
         }
         Command::Audit { action } => {
-            let client = ApiClient::new(url, token)?;
+            let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
             let resp = match action {
                 AuditAction::Tail { tenant, limit } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::GET,
@@ -806,7 +923,7 @@ async fn main() -> Result<()> {
         }
         Command::Apply { file, tenant } => {
             let resolved = Manifest::from_file(&file)?;
-            let client = ApiClient::new(url, token)?;
+            let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
             let path = match tenant {
                 Some(t) => format!("/v1/apps/apply?tenant={t}"),
                 None => "/v1/apps/apply".to_owned(),
@@ -818,7 +935,7 @@ async fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&resp)?);
         }
         Command::Status { app, tenant } => {
-            let client = ApiClient::new(url, token)?;
+            let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
             let base_path = match app {
                 Some(a) => format!("/v1/apps/{a}"),
                 None => "/v1/apps".to_owned(),
@@ -832,7 +949,7 @@ async fn main() -> Result<()> {
         }
         Command::Db { action } => match action {
             DbAction::Schema { app, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}/db/schema?tenant={t}"),
                     None => format!("/v1/apps/{app}/db/schema"),
@@ -846,7 +963,7 @@ async fn main() -> Result<()> {
                 params,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let parsed_params: serde_json::Value = match params {
                     Some(raw) => serde_json::from_str(&raw)?,
                     None => json!([]),
@@ -882,7 +999,7 @@ async fn main() -> Result<()> {
                 prefix,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let mut qs = Vec::new();
                 if let Some(t) = tenant {
                     qs.push(format!("tenant={t}"));
@@ -906,7 +1023,7 @@ async fn main() -> Result<()> {
                 content_type,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let data = fs::read(&file)?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
@@ -930,7 +1047,7 @@ async fn main() -> Result<()> {
                 output,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
                     None => format!("/v1/apps/{app}/blobs/{bucket}/{key}"),
@@ -949,7 +1066,7 @@ async fn main() -> Result<()> {
                 key,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}?tenant={t}"),
                     None => format!("/v1/apps/{app}/blobs/{bucket}/{key}"),
@@ -970,7 +1087,7 @@ async fn main() -> Result<()> {
                 ttl_secs,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}/blobs/{bucket}/{key}/presign?tenant={t}"),
                     None => format!("/v1/apps/{app}/blobs/{bucket}/{key}/presign"),
@@ -990,7 +1107,7 @@ async fn main() -> Result<()> {
                 s3_port,
                 tenant,
             } => {
-                let client = ApiClient::new(url.clone(), token)?;
+                let client = ApiClient::with_tenant(url.clone(), token, default_tenant.clone())?;
                 let app_slug = AppSlug::parse(&app)?;
                 let path = match tenant {
                     Some(t) => format!("/v1/apps/{app}?tenant={t}"),
@@ -1017,7 +1134,7 @@ async fn main() -> Result<()> {
         },
         Command::Fs { action } => match action {
             FsAction::Ls { app, path, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let mut qs = Vec::new();
                 if let Some(t) = tenant {
                     qs.push(format!("tenant={t}"));
@@ -1034,7 +1151,7 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             }
             FsAction::Cat { app, path, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let clean = path.trim_start_matches('/');
                 let endpoint = match tenant {
                     Some(t) => format!("/v1/apps/{app}/fs/file/{clean}?tenant={t}"),
@@ -1052,7 +1169,7 @@ async fn main() -> Result<()> {
                 file,
                 tenant,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let clean = path.trim_start_matches('/');
                 let data = fs::read(&file)?;
                 let endpoint = match tenant {
@@ -1066,7 +1183,7 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&val)?);
             }
             FsAction::Rm { app, path, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let clean = path.trim_start_matches('/');
                 let endpoint = match tenant {
                     Some(t) => format!("/v1/apps/{app}/fs/file/{clean}?tenant={t}"),
@@ -1081,7 +1198,7 @@ async fn main() -> Result<()> {
                 );
             }
             FsAction::Mkdir { app, path, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let clean = path.trim_start_matches('/');
                 let endpoint = match tenant {
                     Some(t) => format!("/v1/apps/{app}/fs/mkdir/{clean}?tenant={t}"),
@@ -1095,21 +1212,25 @@ async fn main() -> Result<()> {
             mountpoint,
             app,
             machine,
+            tenant,
             grpc_url,
             cache_ttl,
         } => {
+            let resolved_grpc = grpc_url.unwrap_or_else(|| default_grpc_url.clone());
+            let resolved_tenant = effective_tenant(tenant);
             #[cfg(target_os = "linux")]
             {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
                 fs::create_dir_all(&mountpoint)?;
-                let mut handle = brevity_cli::mount::start_mount_with_machine(
+                let mut handle = brevity_cli::mount::start_mount_full(
                     &mountpoint,
-                    &grpc_url,
+                    &resolved_grpc,
                     tok,
                     app,
                     machine,
+                    resolved_tenant,
                     std::time::Duration::from_secs(cache_ttl),
                 )
                 .await?;
@@ -1124,20 +1245,28 @@ async fn main() -> Result<()> {
             }
             #[cfg(not(target_os = "linux"))]
             {
-                let _ = (mountpoint, app, machine, grpc_url, cache_ttl);
+                let _ = (
+                    mountpoint,
+                    app,
+                    machine,
+                    resolved_tenant,
+                    resolved_grpc,
+                    cache_ttl,
+                );
                 return Err(anyhow!(
                     "FUSE mount is only supported on Linux; use `brevity fs` or `brevity machine fs`"
                 ));
             }
         }
         Command::Recovery { action } => {
-            let client = ApiClient::new(url, token)?;
+            let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
             let resp = match action {
                 RecoveryAction::Start {
                     tenant,
                     target,
                     app,
                 } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::POST,
@@ -1148,6 +1277,7 @@ async fn main() -> Result<()> {
                         .await?
                 }
                 RecoveryAction::Status { tenant, job_id } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::GET,
@@ -1158,6 +1288,7 @@ async fn main() -> Result<()> {
                         .await?
                 }
                 RecoveryAction::Promote { tenant, job_id } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::POST,
@@ -1168,6 +1299,7 @@ async fn main() -> Result<()> {
                         .await?
                 }
                 RecoveryAction::Cleanup { tenant, job_id } => {
+                    let tenant = require_tenant(tenant, &default_tenant)?;
                     client
                         .request(
                             Method::DELETE,
@@ -1182,7 +1314,7 @@ async fn main() -> Result<()> {
         }
         Command::Machine { action } => match action {
             MachineAction::Token { action } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let resp = match action {
                     MachineTokenAction::Create {
                         tenant,
@@ -1193,6 +1325,7 @@ async fn main() -> Result<()> {
                         max_uses,
                         expires_in_hours,
                     } => {
+                        let tenant = require_tenant(tenant, &default_tenant)?;
                         let app_scopes = AppScope::parse_spec(&apps)?;
                         let mut valid_tags = Vec::new();
                         for t in forced_tags {
@@ -1218,6 +1351,7 @@ async fn main() -> Result<()> {
                             .await?
                     }
                     MachineTokenAction::Ls { tenant } => {
+                        let tenant = require_tenant(tenant, &default_tenant)?;
                         client
                             .request(
                                 Method::GET,
@@ -1228,6 +1362,7 @@ async fn main() -> Result<()> {
                             .await?
                     }
                     MachineTokenAction::Revoke { tenant, id } => {
+                        let tenant = require_tenant(tenant, &default_tenant)?;
                         client
                             .request(
                                 Method::DELETE,
@@ -1268,10 +1403,12 @@ async fn main() -> Result<()> {
                     }
                 }
                 let resolved_api = api_url.unwrap_or(url);
+                let resolved_grpc =
+                    grpc_url.unwrap_or_else(|| default_grpc_url_from_api(&resolved_api));
                 let content = MachinePolicy::default_template(
                     &slug,
                     &resolved_api,
-                    &grpc_url,
+                    &resolved_grpc,
                     preset_val,
                     ephemeral,
                 );
@@ -1285,6 +1422,37 @@ async fn main() -> Result<()> {
                         "preset": preset,
                     }))?
                 );
+            }
+            MachineAction::Setup {
+                name,
+                api_url,
+                grpc_url,
+                join_token,
+                tenant,
+                preset,
+                no_service,
+                non_interactive,
+                force,
+                machine_config,
+            } => {
+                let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
+                let out = run_machine_setup(MachineSetupOpts {
+                    name,
+                    api_url: api_url.or(explicit_url),
+                    grpc_url,
+                    join_token,
+                    tenant,
+                    preset,
+                    no_service,
+                    non_interactive,
+                    force,
+                    target_path,
+                    saved_cfg: cfg,
+                    saved_token: token,
+                    saved_tenant: default_tenant,
+                })
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&out)?);
             }
             MachineAction::Test { machine_config } => {
                 let target_path = resolve_machine_config_path(machine_config, &cli_config_arg)?;
@@ -1338,7 +1506,7 @@ async fn main() -> Result<()> {
                 app,
                 service,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let mut qs = Vec::new();
                 if let Some(t) = tenant {
                     qs.push(format!("tenant={t}"));
@@ -1364,7 +1532,7 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             }
             MachineAction::Inspect { machine, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/machines/{machine}?tenant={t}"),
                     None => format!("/v1/machines/{machine}"),
@@ -1377,7 +1545,7 @@ async fn main() -> Result<()> {
                 tenant,
                 wait,
             } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let mut qs = Vec::new();
                 if let Some(t) = tenant {
                     qs.push(format!("tenant={t}"));
@@ -1394,7 +1562,7 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             }
             MachineAction::Revoke { machine, tenant } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 let path = match tenant {
                     Some(t) => format!("/v1/machines/{machine}?tenant={t}"),
                     None => format!("/v1/machines/{machine}"),
@@ -1403,7 +1571,7 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             }
             MachineAction::Lease { action } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 match action {
                     MachineLeaseAction::Acquire {
                         machine,
@@ -1493,6 +1661,7 @@ async fn main() -> Result<()> {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
+                let tenant = effective_tenant(tenant);
                 let code = client_exec::run_exec_cli(client_exec::ExecCliOpts {
                     base_url: &url,
                     token: &tok,
@@ -1520,6 +1689,7 @@ async fn main() -> Result<()> {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
+                let tenant = effective_tenant(tenant);
                 let code = client_exec::run_shell_cli(
                     &url,
                     &tok,
@@ -1535,7 +1705,7 @@ async fn main() -> Result<()> {
                 }
             }
             MachineAction::Fs { action } => {
-                let client = ApiClient::new(url, token)?;
+                let client = ApiClient::with_tenant(url, token, default_tenant.clone())?;
                 match action {
                     MachineFsAction::Ls {
                         machine,
@@ -1647,6 +1817,7 @@ async fn main() -> Result<()> {
                     (None, Some(r)) => client_tunnel::TunnelTarget::Remote(r.clone()),
                     _ => return Err(anyhow!("provide exactly one of --service or --remote")),
                 };
+                let tenant = effective_tenant(tenant);
                 let handle = client_tunnel::start_local_tunnel(
                     &url,
                     &tok,
@@ -1679,6 +1850,7 @@ async fn main() -> Result<()> {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
+                let tenant = effective_tenant(tenant);
                 let handle = client_tunnel::start_browser_proxy(
                     &url,
                     &tok,
@@ -1713,6 +1885,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let resp = client_screen::run_screen_info(
                             &url,
                             &tok,
@@ -1732,6 +1905,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         if let Some(meta) =
                             client_screen::run_screen_shot(client_screen::ScreenShotCliOpts {
                                 base_url: &url,
@@ -1758,6 +1932,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let action_name = if double { "double_click" } else { "click" };
                         let resp = client_screen::run_screen_input(
                             &url,
@@ -1781,6 +1956,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let resp = client_screen::run_screen_input(
                             &url,
                             &tok,
@@ -1801,6 +1977,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let expanded = client_screen::expand_key_args(&keys);
                         let resp = client_screen::run_screen_input(
                             &url,
@@ -1823,6 +2000,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let handle = client_screen::start_vnc_proxy(
                             &url,
                             &tok,
@@ -1856,6 +2034,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let resp = client_screen::run_clipboard_get(
                             &url,
                             &tok,
@@ -1872,6 +2051,7 @@ async fn main() -> Result<()> {
                         tenant,
                         wait,
                     } => {
+                        let tenant = effective_tenant(tenant);
                         let resp = client_screen::run_clipboard_set(
                             &url,
                             &tok,
@@ -1899,9 +2079,11 @@ async fn main() -> Result<()> {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
+                let resolved_grpc = grpc_url.unwrap_or_else(|| default_grpc_url.clone());
+                let tenant = effective_tenant(tenant);
                 let session = attach::AttachSession::attach(attach::AttachOpts {
                     base_url: url,
-                    grpc_url,
+                    grpc_url: resolved_grpc,
                     token: tok,
                     machine,
                     tenant,
@@ -1933,6 +2115,12 @@ async fn main() -> Result<()> {
     }
 
     Ok(())
+}
+
+fn require_tenant(explicit: Option<String>, default_tenant: &Option<String>) -> Result<String> {
+    explicit.or_else(|| default_tenant.clone()).ok_or_else(|| {
+        anyhow!("specify --tenant or run `brevity login` / `brevity tenant use <slug>`")
+    })
 }
 
 fn resolve_machine_config_path(

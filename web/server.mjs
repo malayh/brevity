@@ -6,6 +6,7 @@ const PORT = Number(process.env.PORT || 6623);
 const HOST = process.env.HOST || "0.0.0.0";
 const DIST_DIR = join(process.cwd(), "dist");
 const API_BASE_URL = process.env.BREVITY_API_URL || "http://localhost:8080";
+const GRPC_BASE_URL = process.env.BREVITY_GRPC_URL || "";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -35,7 +36,7 @@ createServer((req, res) => {
   const pathname = decodeURIComponent(rawUrl.split("?")[0]);
 
   if (pathname === "/config.js") {
-    const body = `window.__BREVITY_CONFIG__ = ${JSON.stringify({ apiBaseUrl: API_BASE_URL })};`;
+    const body = `window.__BREVITY_CONFIG__ = ${JSON.stringify({ apiBaseUrl: API_BASE_URL, grpcUrl: GRPC_BASE_URL })};`;
     res.writeHead(200, {
       "Content-Type": "text/javascript; charset=utf-8",
       "Cache-Control": "no-store",

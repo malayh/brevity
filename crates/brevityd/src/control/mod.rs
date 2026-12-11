@@ -177,6 +177,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/auth/login", post(auth::login))
         .route("/v1/auth/me", get(auth::me))
         .route(
+            "/v1/auth/tokens",
+            post(auth::create_user_token).get(auth::list_user_tokens),
+        )
+        .route("/v1/auth/tokens/{id}", delete(auth::revoke_user_token))
+        .route(
             "/v1/tenants",
             post(tenants::create_tenant).get(tenants::list_tenants),
         )

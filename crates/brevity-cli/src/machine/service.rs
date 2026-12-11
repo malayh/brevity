@@ -15,7 +15,7 @@ pub fn install_service(config_path: &Path) -> Result<Value> {
     let cfg_abs = fs::canonicalize(config_path).unwrap_or_else(|_| config_path.to_path_buf());
 
     let content = format!(
-        "[Unit]\nDescription=Brevity Machine Daemon\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={} machine daemon --config {}\nExecReload=/bin/kill -HUP $MAINPID\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Brevity Machine Daemon\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={} machine daemon --machine-config {}\nExecReload=/bin/kill -HUP $MAINPID\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
         exe.display(),
         cfg_abs.display()
     );
@@ -44,11 +44,24 @@ pub fn install_service(config_path: &Path) -> Result<Value> {
         }
     }
 
+    let linger_hint = std::env::var("USER").ok().and_then(|user| {
+        let out = Command::new("loginctl")
+            .args(["show-user", &user, "-p", "Linger"])
+            .output()
+            .ok()?;
+        if out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Linger=no") {
+            Some("run `loginctl enable-linger` to start the daemon at boot before login".to_owned())
+        } else {
+            None
+        }
+    });
+
     Ok(json!({
         "installed": true,
         "platform": "linux-systemd-user",
         "service_file": unit_path.display().to_string(),
         "warning": warning,
+        "linger_hint": linger_hint,
     }))
 }
 
@@ -87,7 +100,7 @@ pub fn install_service(config_path: &Path) -> Result<Value> {
     fs::create_dir_all(&log_dir)?;
 
     let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>dev.brevity.machine</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>{}</string>\n    <string>machine</string>\n    <string>daemon</string>\n    <string>--config</string>\n    <string>{}</string>\n  </array>\n  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>StandardOutPath</key><string>{}</string>\n  <key>StandardErrorPath</key><string>{}</string>\n</dict>\n</plist>\n",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key><string>dev.brevity.machine</string>\n  <key>ProgramArguments</key>\n  <array>\n    <string>{}</string>\n    <string>machine</string>\n    <string>daemon</string>\n    <string>--machine-config</string>\n    <string>{}</string>\n  </array>\n  <key>RunAtLoad</key><true/>\n  <key>KeepAlive</key><true/>\n  <key>StandardOutPath</key><string>{}</string>\n  <key>StandardErrorPath</key><string>{}</string>\n</dict>\n</plist>\n",
         exe.display(),
         cfg_abs.display(),
         log_dir.join("machine.out.log").display(),

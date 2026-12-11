@@ -54,6 +54,14 @@ docker compose --profile demo run --rm agent
 
 The demo container runs [example/agent/run_demo.sh](example/agent/run_demo.sh) against [example/crm.brevity](example/crm.brevity) and an ephemeral `demo-machine` worker container. It creates a tenant, mints a capability token, applies the CRM manifest, and tests Auto-CRUD REST, raw SQL, TLS `psql`, HTTP Blob, presigned URLs, Python `boto3` S3, HTTP FS, Linux FUSE `brevity mount` with `git commit`, PITR, Brevity Machines (join, exec, remote FS, service tunnel), and the audit log.
 
+## Install CLI
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/malayh/brevity/main/scripts/install.sh | sh
+brevity login
+brevity machine setup
+```
+
 ## Documentation
 
 - [Quickstart Guide](docs/quickstart.md) — start Brevity, install the CLI, apply your first app, and connect an agent container.

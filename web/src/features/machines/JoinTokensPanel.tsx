@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { getApiBaseUrl, type AppSummaryView } from "@/lib/api";
+import { getApiBaseUrl, getGrpcBaseUrl, type AppSummaryView } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import {
   createJoinTokenApi,
@@ -172,8 +172,10 @@ export function MintJoinTokenModal({
   const [copied, setCopied] = useState(false);
 
   const apiBase = getApiBaseUrl();
+  const grpcBase = getGrpcBaseUrl();
+  const installUrl = "https://raw.githubusercontent.com/malayh/brevity/main/scripts/install.sh";
   const joinCmd = created
-    ? `BREVITY_JOIN_TOKEN=${created.token} brevity machine join --api-url ${apiBase} --name my-machine`
+    ? `curl -fsSL ${installUrl} | sh && "$HOME/.local/bin/brevity" machine setup --api-url ${apiBase} --grpc-url ${grpcBase} --join-token ${created.token}`
     : "";
 
   const handleSubmit = async (e: FormEvent) => {

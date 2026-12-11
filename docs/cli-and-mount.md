@@ -8,19 +8,39 @@ Every command accepts these global flags and environment variables:
 
 | Flag | Environment variable | Default | Purpose |
 | --- | --- | --- | --- |
-| `--url` | `BREVITY_URL` | `http://127.0.0.1:8080` | Control and HTTP API base URL |
+| `--url` | `BREVITY_URL` | Saved config or `http://127.0.0.1:8080` | Control and HTTP API base URL |
+| `--grpc-url` | `BREVITY_GRPC_URL` | Saved config or derived from API URL | gRPC endpoint for `mount` and `machine` |
+| `--tenant` | `BREVITY_TENANT` | Saved default tenant | Default tenant slug for CLI commands |
 | `--token` | `BREVITY_TOKEN` | Saved config token | Bearer token for authentication |
 | `--config` | `BREVITY_CONFIG` | `~/.config/brevity/config.toml` | Local CLI configuration file |
 
 Flags take priority over environment variables, and environment variables take priority over the config file.
 
-## Authentication and Tenancy
+## Installing the CLI
 
-Log in with a root key or user credentials:
+Install the latest `brevity` release binary with SHA-256 verification:
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/malayh/brevity/main/scripts/install.sh | sh
+```
+
+## Authentication and Tenancy
+
+Run interactive login to mint a non-expiring, revocable personal CLI token (`brv_pat_...`) and save your API URL, gRPC URL, and default tenant to `~/.config/brevity/config.toml` (`0600`). Your password is never saved:
+
+```bash
+brevity login
+brevity auth status
+brevity auth tokens ls
+brevity auth tokens revoke <token-id>
+brevity tenant use <tenant-slug>
+```
+
+You can also log in non-interactively with flags:
+
+```bash
+brevity --url https://api.example.com login --email admin@example.com --password "$ADMIN_PASS"
 brevity --url http://127.0.0.1:8080 login --root-key "$BREVITY_ROOT_KEY"
-brevity --url http://127.0.0.1:8080 login --email admin@example.com --password "$ADMIN_PASS"
 ```
 
 Manage tenants, tokens, and audit logs:

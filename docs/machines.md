@@ -23,7 +23,17 @@ Machines require no open inbound ports and no extra server ports on `brevityd`.
 
 ## Personal PC Setup
 
-Generate a default-deny configuration, test it, enroll, and install the user background service:
+Install the CLI, log in once, and run the interactive setup wizard:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/malayh/brevity/main/scripts/install.sh | sh
+brevity login
+brevity machine setup
+```
+
+`brevity machine setup` auto-mints a single-use join token using your saved CLI login, or accepts `--join-token` on servers without a human login. It prompts for access surfaces, validates `machine.toml`, enrolls the machine, and installs the startup service.
+
+You can also run the manual steps:
 
 ```bash
 brevity machine token create --tenant acme --name laptop-join --max-uses 1

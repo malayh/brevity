@@ -1,8 +1,9 @@
 use std::time::Instant;
 
-use axum::extract::{FromRequestParts, State};
+use axum::extract::{FromRequestParts, Path, State};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
+use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -14,7 +15,9 @@ use brevity_core::auth::{AppScope, Capability, MachineScope};
 use brevity_core::error::BrevityError;
 
 use crate::control::audit::{record_audit, AuditEntry};
-use crate::control::crypto::{constant_time_eq, hash_password, sha256_bytes, verify_password};
+use crate::control::crypto::{
+    constant_time_eq, hash_password, random_hex, sha256_bytes, verify_password,
+};
 use crate::control::{ApiError, AppState};
 
 #[derive(Debug, Clone)]
@@ -84,34 +87,83 @@ impl FromRequestParts<AppState> for Principal {
             return Err(BrevityError::Unauthorized("empty bearer token".to_owned()).into());
         }
 
-        if constant_time_eq(bearer, &state.config.root_key) {
-            return Ok(Principal::RootAdmin { user_id: None });
-        }
-
-        if bearer.starts_with("brv_join_") || bearer.starts_with("brv_mach_") {
-            return Err(BrevityError::Forbidden(
-                "machine credentials cannot access user or agent endpoints".to_owned(),
-            )
-            .into());
-        }
-
-        if bearer.starts_with("brv_") {
-            let cached = resolve_bearer_token(state, bearer).await?;
-            return Ok(Principal::Token(cached));
-        }
-
-        let claims = state.config.master_key.verify_jwt(bearer)?;
-        if claims.is_root_admin {
-            Ok(Principal::RootAdmin {
-                user_id: Some(claims.sub),
-            })
-        } else {
-            Ok(Principal::User {
-                user_id: claims.sub,
-                email: claims.email,
-            })
-        }
+        authenticate_bearer(state, bearer).await.map_err(Into::into)
     }
+}
+
+pub async fn authenticate_bearer(
+    state: &AppState,
+    bearer: &str,
+) -> Result<Principal, BrevityError> {
+    if constant_time_eq(bearer, &state.config.root_key) {
+        return Ok(Principal::RootAdmin { user_id: None });
+    }
+
+    if bearer.starts_with("brv_join_") || bearer.starts_with("brv_mach_") {
+        return Err(BrevityError::Forbidden(
+            "machine credentials cannot access user or agent endpoints".to_owned(),
+        ));
+    }
+
+    if bearer.starts_with("brv_pat_") {
+        return resolve_user_token(state, bearer).await;
+    }
+
+    if bearer.starts_with("brv_") {
+        let cached = resolve_bearer_token(state, bearer).await?;
+        return Ok(Principal::Token(cached));
+    }
+
+    let claims = state.config.master_key.verify_jwt(bearer)?;
+    if claims.is_root_admin {
+        Ok(Principal::RootAdmin {
+            user_id: Some(claims.sub),
+        })
+    } else {
+        Ok(Principal::User {
+            user_id: claims.sub,
+            email: claims.email,
+        })
+    }
+}
+
+pub async fn resolve_user_token(state: &AppState, bearer: &str) -> Result<Principal, BrevityError> {
+    resolve_user_token_with_id(state, bearer)
+        .await
+        .map(|(p, _)| p)
+}
+
+pub async fn resolve_user_token_with_id(
+    state: &AppState,
+    bearer: &str,
+) -> Result<(Principal, Uuid), BrevityError> {
+    let hash = sha256_bytes(bearer.as_bytes());
+    let row = sqlx::query(
+        "SELECT ut.id AS pat_id, u.id, u.email, u.is_root_admin \
+         FROM user_tokens ut \
+         JOIN users u ON u.id = ut.user_id \
+         WHERE ut.token_hash = $1 \
+           AND ut.revoked_at IS NULL \
+           AND (ut.expires_at IS NULL OR ut.expires_at > now())",
+    )
+    .bind(hash.as_slice())
+    .fetch_optional(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("user token lookup failed: {e}")))?
+    .ok_or_else(|| BrevityError::Unauthorized("invalid or revoked user token".to_owned()))?;
+
+    let pat_id: Uuid = row.get("pat_id");
+    let user_id: Uuid = row.get("id");
+    let email: String = row.get("email");
+    let is_root_admin: bool = row.get("is_root_admin");
+    let principal = if is_root_admin {
+        Principal::RootAdmin {
+            user_id: Some(user_id),
+        }
+    } else {
+        Principal::User { user_id, email }
+    };
+    Ok((principal, pat_id))
 }
 
 #[derive(Debug, Clone)]
@@ -382,6 +434,199 @@ pub async fn me(
             is_root_admin: user_row.get("is_root_admin"),
         },
         tenants,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateUserTokenRequest {
+    pub name: Option<String>,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct UserTokenView {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub name: String,
+    pub token_prefix: String,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub revoked_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CreateUserTokenResponse {
+    pub token: String,
+    pub metadata: UserTokenView,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RevokeUserTokenResponse {
+    pub id: Uuid,
+    pub revoked_at: DateTime<Utc>,
+}
+
+fn require_user_id(principal: &Principal) -> Result<Uuid, BrevityError> {
+    match principal {
+        Principal::User { user_id, .. } => Ok(*user_id),
+        Principal::RootAdmin {
+            user_id: Some(user_id),
+        } => Ok(*user_id),
+        Principal::RootAdmin { user_id: None } | Principal::Token(_) => Err(
+            BrevityError::Forbidden("user session token required".to_owned()),
+        ),
+    }
+}
+
+pub async fn create_user_token(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<CreateUserTokenRequest>,
+) -> Result<(StatusCode, Json<CreateUserTokenResponse>), ApiError> {
+    let start = Instant::now();
+    let user_id = require_user_id(&principal)?;
+    let name = req
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("cli")
+        .to_owned();
+    if name.len() > 128 {
+        return Err(BrevityError::Validation("invalid token name".to_owned()).into());
+    }
+
+    let prefix = format!("brv_pat_{}", random_hex(4));
+    let secret = random_hex(24);
+    let raw_token = format!("{prefix}_{secret}");
+    let token_hash = sha256_bytes(raw_token.as_bytes());
+    let token_id = Uuid::new_v4();
+
+    let created_at: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO user_tokens (id, user_id, name, token_prefix, token_hash, expires_at) \
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at",
+    )
+    .bind(token_id)
+    .bind(user_id)
+    .bind(&name)
+    .bind(&prefix)
+    .bind(token_hash.as_slice())
+    .bind(req.expires_at)
+    .fetch_one(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("insert user token failed: {e}")))?;
+
+    record_audit(
+        &state.control_pool,
+        AuditEntry {
+            tenant_id: None,
+            user_id: Some(user_id),
+            agent_id: None,
+            token_id: Some(token_id),
+            app_slug: None,
+            surface: "control",
+            action: "user_token_create",
+            resource: &name,
+            status_code: 201,
+            latency_ms: start.elapsed().as_millis() as i32,
+            meta: json!({ "prefix": prefix }),
+        },
+    )
+    .await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(CreateUserTokenResponse {
+            token: raw_token,
+            metadata: UserTokenView {
+                id: token_id,
+                user_id,
+                name,
+                token_prefix: prefix,
+                expires_at: req.expires_at,
+                revoked_at: None,
+                created_at,
+            },
+        }),
+    ))
+}
+
+pub async fn list_user_tokens(
+    State(state): State<AppState>,
+    principal: Principal,
+) -> Result<Json<Vec<UserTokenView>>, ApiError> {
+    let user_id = require_user_id(&principal)?;
+    let rows = sqlx::query(
+        "SELECT id, user_id, name, token_prefix, expires_at, revoked_at, created_at \
+         FROM user_tokens WHERE user_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(user_id)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list user tokens failed: {e}")))?;
+
+    let out = rows
+        .into_iter()
+        .map(|r| UserTokenView {
+            id: r.get("id"),
+            user_id: r.get("user_id"),
+            name: r.get("name"),
+            token_prefix: r.get("token_prefix"),
+            expires_at: r.get("expires_at"),
+            revoked_at: r.get("revoked_at"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+    Ok(Json(out))
+}
+
+pub async fn revoke_user_token(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(token_id): Path<Uuid>,
+) -> Result<Json<RevokeUserTokenResponse>, ApiError> {
+    let start = Instant::now();
+    let user_id = require_user_id(&principal)?;
+    let revoked_at: Option<DateTime<Utc>> = sqlx::query_scalar(
+        "UPDATE user_tokens SET revoked_at = now() \
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL \
+         RETURNING revoked_at",
+    )
+    .bind(token_id)
+    .bind(user_id)
+    .fetch_optional(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("revoke user token failed: {e}")))?;
+
+    let Some(revoked_at) = revoked_at else {
+        return Err(
+            BrevityError::NotFound("user token not found or already revoked".to_owned()).into(),
+        );
+    };
+
+    state.fs_handles.revoke_token(token_id);
+
+    record_audit(
+        &state.control_pool,
+        AuditEntry {
+            tenant_id: None,
+            user_id: Some(user_id),
+            agent_id: None,
+            token_id: Some(token_id),
+            app_slug: None,
+            surface: "control",
+            action: "user_token_revoke",
+            resource: &token_id.to_string(),
+            status_code: 200,
+            latency_ms: start.elapsed().as_millis() as i32,
+            meta: json!({}),
+        },
+    )
+    .await?;
+
+    Ok(Json(RevokeUserTokenResponse {
+        id: token_id,
+        revoked_at,
     }))
 }
 
