@@ -62,4 +62,5 @@ The demo container runs [example/agent/run_demo.sh](example/agent/run_demo.sh) a
 - [API Reference](docs/api-reference.md) — HTTP endpoints, REST filter grammar, SQL GUCs, TLS PG proxy, S3 gateway, FS APIs, Machines APIs, and PITR.
 - [CLI and FUSE Mount](docs/cli-and-mount.md) — full `brevity` command reference, container FUSE configuration, and non-FUSE fallback.
 - [Machines Guide](docs/machines.md) — `machine.toml` reference, personal PC services, ephemeral workers, browser CDP, VNC screens, leases, and `attach`.
+- [Interactive Architecture Diagram](docs/architecture.html) — self-contained browser diagram of every Brevity component and feature flow.
 - [Operations and PITR](docs/operations-and-pitr.md) — environment variables, TLS certificates, `pgBackRest` backups, and PITR runbook.

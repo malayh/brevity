@@ -1,0 +1,1620 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brevity Architecture &amp; Feature Flows</title>
+  <style>
+    :root {
+      --background: #0d1117;
+      --card: #161b22;
+      --border: #30363d;
+      --foreground: #e6edf3;
+      --muted-foreground: #8b949e;
+      --code-foreground: #c9d1d9;
+      --primary: #2dd4bf;
+      --primary-foreground: #07221f;
+      --secondary: #21262d;
+      --secondary-foreground: #e6edf3;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #4ade80;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --chart-6: #f97316;
+    }
+
+    @media (prefers-color-scheme: light) {
+      :root:not([data-theme="dark"]) {
+        --background: #f8fafc;
+        --card: #ffffff;
+        --border: #e2e8f0;
+        --foreground: #0f172a;
+        --muted-foreground: #475569;
+        --code-foreground: #1e293b;
+        --primary: #0f766e;
+        --primary-foreground: #ffffff;
+        --secondary: #f1f5f9;
+        --secondary-foreground: #0f172a;
+        --chart-1: #0284c7;
+        --chart-2: #7c3aed;
+        --chart-3: #16a34a;
+        --chart-4: #d97706;
+        --chart-5: #e11d48;
+        --chart-6: #ea580c;
+      }
+    }
+
+    :root[data-theme="light"] {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --code-foreground: #1e293b;
+      --primary: #0f766e;
+      --primary-foreground: #ffffff;
+      --secondary: #f1f5f9;
+      --secondary-foreground: #0f172a;
+      --chart-1: #0284c7;
+      --chart-2: #7c3aed;
+      --chart-3: #16a34a;
+      --chart-4: #d97706;
+      --chart-5: #e11d48;
+      --chart-6: #ea580c;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    code, pre, .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    .page {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      background: var(--primary);
+      flex-shrink: 0;
+    }
+
+    .header h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--muted-foreground);
+    }
+
+    .header-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .port-chip {
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--foreground);
+    }
+
+    .theme-btn {
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: var(--secondary);
+      border: 1px solid var(--border);
+      color: var(--secondary-foreground);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .theme-btn:hover {
+      filter: brightness(1.08);
+    }
+
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      white-space: nowrap;
+      padding-bottom: 4px;
+    }
+
+    .tab-btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted-foreground);
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--foreground);
+    }
+
+    .tab-btn.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+      .page {
+        padding: 16px;
+      }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      min-width: 0;
+    }
+
+    .panel-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .panel-head h2, .panel-head h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .panel-sub {
+      margin: 3px 0 0;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .badge {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      flex-shrink: 0;
+    }
+
+    .port-badge {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      color: var(--muted-foreground);
+      flex-shrink: 0;
+    }
+
+    .diagram-scroll {
+      width: 100%;
+      overflow-x: auto;
+      padding: 12px 0;
+    }
+
+    .diagram-svg {
+      width: 100%;
+      min-width: 720px;
+      height: auto;
+      display: block;
+      user-select: none;
+    }
+
+    .diagram-node {
+      cursor: pointer;
+      transition: filter 0.14s ease;
+    }
+
+    .diagram-node:hover {
+      filter: brightness(1.08);
+    }
+
+    .flow-arrow {
+      stroke-dasharray: 6 4;
+      animation: dashMove 18s linear infinite;
+    }
+
+    @keyframes dashMove {
+      to {
+        stroke-dashoffset: -120;
+      }
+    }
+
+    .section-label {
+      margin: 0 0 8px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted-foreground);
+    }
+
+    .steps-block {
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+
+    .steps-grid {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    @media (max-width: 640px) {
+      .steps-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .step-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px;
+      border-radius: 8px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .step-num {
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .detail-body {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .detail-kind {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+    }
+
+    .detail-summary {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--foreground);
+    }
+
+    .detail-rules {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .detail-cli {
+      margin: 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      color: var(--code-foreground);
+      font-size: 12px;
+      line-height: 1.5;
+      overflow-x: auto;
+    }
+
+    .file-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .file-chip {
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: var(--background);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+
+    .matrix-title {
+      margin: 0 0 12px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 12px;
+    }
+
+    th {
+      padding: 8px 16px 8px 0;
+      border-bottom: 1px solid var(--border);
+      color: var(--muted-foreground);
+      font-weight: 600;
+    }
+
+    td {
+      padding: 10px 16px 10px 0;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .fw-medium {
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div>
+        <div class="title-row">
+          <span class="dot"></span>
+          <h1>Brevity Architecture &amp; Feature Flows</h1>
+        </div>
+        <p class="subtitle">
+          Select a subsystem tab to inspect its architecture diagram. Click any node in a diagram to view ports, protocols, isolation rules, and commands.
+        </p>
+      </div>
+      <div class="header-right">
+        <span class="port-chip mono">:8080 HTTP/WS</span>
+        <span class="port-chip mono">:5433 PG TLS</span>
+        <span class="port-chip mono">:9001 S3</span>
+        <span class="port-chip mono">:50051 gRPC</span>
+        <span class="port-chip mono">:6623 UI</span>
+        <button id="theme-toggle" class="theme-btn" type="button">Switch Theme</button>
+      </div>
+    </header>
+
+    <nav id="tab-bar" class="tab-bar" aria-label="Architecture views"></nav>
+
+    <div class="main-grid">
+      <section class="card">
+        <div class="panel-head">
+          <div>
+            <h2 id="view-title"></h2>
+            <p id="view-subtitle" class="panel-sub"></p>
+          </div>
+          <span id="view-badge" class="badge mono"></span>
+        </div>
+
+        <div id="diagram-container" class="diagram-scroll"></div>
+
+        <div class="steps-block">
+          <h3 class="section-label">Step-by-step request flow</h3>
+          <ol id="flow-steps" class="steps-grid"></ol>
+        </div>
+      </section>
+
+      <aside class="card detail-body">
+        <div class="panel-head">
+          <div>
+            <span id="detail-kind" class="detail-kind mono"></span>
+            <h3 id="detail-title"></h3>
+          </div>
+          <span id="detail-port" class="port-badge mono"></span>
+        </div>
+
+        <p id="detail-summary" class="detail-summary"></p>
+
+        <div>
+          <h4 class="section-label">How it works</h4>
+          <ul id="detail-rules" class="detail-rules"></ul>
+        </div>
+
+        <div>
+          <h4 class="section-label">Commands &amp; endpoints</h4>
+          <pre id="detail-cli" class="detail-cli mono"></pre>
+        </div>
+
+        <div>
+          <h4 class="section-label">Key source paths</h4>
+          <div id="detail-files" class="file-chips"></div>
+        </div>
+      </aside>
+    </div>
+
+    <section class="card">
+      <h2 class="matrix-title">Component &amp; Isolation Matrix</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Surface</th>
+              <th>Transport</th>
+              <th>Tenant Isolation</th>
+              <th>Auth / Capabilities</th>
+              <th>Recovery / Safety</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="fw-medium">Database</td>
+              <td class="mono">:8080 REST/SQL, :5433 PG TLS</td>
+              <td>Dedicated DB <code>t_&lt;uid&gt;</code>, per-app schema <code>app_&lt;slug&gt;</code>, per-token PG role</td>
+              <td class="mono">db:read, db:write, db:migrate, direct:pg</td>
+              <td>Continuous WAL archiving + async PITR stage &amp; swap</td>
+            </tr>
+            <tr>
+              <td class="fw-medium">Blob Storage</td>
+              <td class="mono">:8080 HTTP/Presign, :9001 S3 SigV4</td>
+              <td>Shared bucket prefixed <code>t_&lt;uid&gt;/&lt;app&gt;/&lt;bucket&gt;/</code></td>
+              <td class="mono">blob:read, blob:write, direct:s3</td>
+              <td>HMAC presigned URLs, virtual bucket <code>&lt;app&gt;--&lt;bucket&gt;</code></td>
+            </tr>
+            <tr>
+              <td class="fw-medium">POSIX Filesystem</td>
+              <td class="mono">:8080 HTTP, :50051 gRPC FUSE</td>
+              <td>Directory tree <code>&lt;fs_root&gt;/&lt;uid&gt;/&lt;app&gt;</code></td>
+              <td class="mono">fs:read, fs:write</td>
+              <td>Linux <code>openat2(RESOLVE_BENEATH)</code> jail, direct I/O</td>
+            </tr>
+            <tr>
+              <td class="fw-medium">Tenant Web UI</td>
+              <td class="mono">:6623 HTTP (SPA)</td>
+              <td>Tenant switcher + <code>?tenant=</code> scoping</td>
+              <td class="mono">User JWT (no admin UI)</td>
+              <td>Read-only blobs, ETag check on file edits</td>
+            </tr>
+            <tr>
+              <td class="fw-medium">Machines Fleet</td>
+              <td class="mono">:50051 Reverse gRPC, :8080 HTTP/WS</td>
+              <td>Tenant-owned rows + app bindings + <code>machine_scopes</code></td>
+              <td class="mono">brv_join_, brv_mach_, machine:*</td>
+              <td>Default-deny <code>machine.toml</code>, TTL leases, view-only RFB filter</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const VIEWS = [
+      {
+        id: 'overview',
+        tab: 'System Overview',
+        title: 'Brevity System Topology',
+        subtitle: 'Four storage and compute surfaces behind one server binary (brevityd) and one CLI (brevity).',
+        badge: '5 listeners · 0 extra machine ports',
+        defaultNode: 'brevityd',
+        steps: [
+          'Clients (agents, CLI, Tenant UI, SQL/S3 drivers) connect to brevityd over HTTP/WS, TLS PG, S3, or gRPC.',
+          'brevityd verifies root key, User JWT, or scoped brv_ token and resolves the tenant and app or machine scope.',
+          'Storage requests route to PostgreSQL 16 (per-tenant DB), S3/MinIO (prefixed buckets), or the jailed POSIX tree.',
+          'Machine requests multiplex over the outbound reverse gRPC tunnel held by brevity machine daemon on :50051.'
+        ],
+        nodes: [
+          {
+            id: 'agents',
+            x: 16, y: 24, w: 215, h: 78, color: '--chart-1',
+            label: 'Agents & CLI',
+            sub: 'brevity · psql · boto3',
+            kind: 'Client Tier',
+            port: 'Outbound',
+            summary: 'Agents run outside Brevity in containers or hosts. They use HTTP APIs, native SQL/S3 drivers, Linux FUSE mounts, or machine tunnels.',
+            rules: [
+              'Authenticate with scoped brv_ agent tokens bound to one tenant.',
+              'App scope limits DB, Blob, and FS access. Machine scope limits fleet access.',
+              'Every request writes an asynchronous entry to the tenant audit log.'
+            ],
+            cli: 'brevity apply ./example/crm.brevity\nbrevity mount /workspace --app crm\nbrevity machine attach my-laptop --services all',
+            files: ['crates/brevity-cli/src/main.rs', 'example/agent/run_demo.sh']
+          },
+          {
+            id: 'ui',
+            x: 16, y: 128, w: 215, h: 78, color: '--chart-2',
+            label: 'Tenant Web UI',
+            sub: 'React + Tailwind + shadcn',
+            kind: 'Web Frontend',
+            port: ':6623',
+            summary: 'Browser workspace for human tenant users. Provides File Explorer with Monaco editor, read-only Blob browser, and NocoDB-style Database Studio.',
+            rules: [
+              'Human users sign in via POST /v1/auth/login (root admins have no web UI).',
+              'Supports multi-tenant switching and per-app workspace views.',
+              'Saves Kanban, Gallery, Calendar, Grid views and SQL queries in control DB.'
+            ],
+            cli: 'http://127.0.0.1:6623\nGET /healthz -> {"ui":"ok"}',
+            files: ['web/src/App.tsx', 'crates/brevityd/src/ui/mod.rs']
+          },
+          {
+            id: 'caddy',
+            x: 16, y: 232, w: 215, h: 78, color: '--chart-5',
+            label: 'Reverse Proxy (Optional)',
+            sub: 'Caddy HTTPS + h2c gRPC',
+            kind: 'Edge TLS',
+            port: ':443',
+            summary: 'Terminates public HTTPS and forwards HTTP/WebSocket to :8080 and HTTP/2 cleartext (h2c) gRPC to :50051.',
+            rules: [
+              'Requires no extra ports for Brevity Machines.',
+              '20s HTTP/2 keepalives and app heartbeats prevent idle proxy drops.',
+              'Supports TLS-wrapped gRPC URLs (https://grpc.example.com) in brevity CLI.'
+            ],
+            cli: 'brevity.example.com { reverse_proxy 127.0.0.1:8080 }\ngrpc.brevity.example.com { reverse_proxy h2c://127.0.0.1:50051 }',
+            files: ['crates/brevity-cli/src/grpc.rs', 'docs/machines.md']
+          },
+          {
+            id: 'brevityd',
+            x: 365, y: 34, w: 230, h: 266, color: '--primary',
+            label: 'brevityd Server',
+            sub: 'Control + 4 Data Planes',
+            kind: 'Core Server',
+            port: ':8080 :5433 :9001 :50051',
+            summary: 'Single Rust binary hosting the HTTP/WebSocket control and data API, TLS PostgreSQL proxy, S3 SigV4 gateway, and gRPC FsService + MachineService.',
+            rules: [
+              ':8080 serves auth, tenants, tokens, .brevity apply, Auto-CRUD, SQL, HTTP Blob, HTTP FS, PITR, UI views, and Machine HTTP/WS.',
+              ':5433 terminates TLS Postgres wire protocol and enforces per-token roles.',
+              ':9001 verifies AWS SigV4 and proxies virtual buckets to backing S3.',
+              ':50051 runs gRPC FsService (storage + machine relay) and MachineService::Session.'
+            ],
+            cli: 'GET /healthz -> {"db":"ok","s3":"ok","fs":"ok"}\ndocker compose up -d --build',
+            files: ['crates/brevityd/src/main.rs', 'crates/brevityd/src/control/mod.rs']
+          },
+          {
+            id: 'postgres',
+            x: 730, y: 16, w: 214, h: 72, color: '--chart-3',
+            label: 'PostgreSQL 16 + PITR',
+            sub: 'Control + Per-Tenant DBs',
+            kind: 'Structured DB',
+            port: ':5432',
+            summary: 'Stores control-plane metadata in brevity_control and isolated tenant databases (t_<uid>) with pgvector, pg_trgm, pgcrypto, and WAL archiving.',
+            rules: [
+              'Each app owns schema app_<slug> inside its tenant database.',
+              'pgBackRest archives WAL segments continuously to S3/MinIO for PITR.',
+              'Per-token PG roles enforce read/write and schema isolation at DB level.'
+            ],
+            cli: 'brevity db query crm "SELECT count(*) FROM contacts;"\nbrevity recovery start --tenant acme --app crm --target <RFC3339>',
+            files: ['crates/brevityd/src/db/', 'crates/brevityd/src/pitr/']
+          },
+          {
+            id: 'minio',
+            x: 730, y: 102, w: 214, h: 72, color: '--chart-4',
+            label: 'S3 / MinIO Store',
+            sub: 'Blobs + WAL Archive',
+            kind: 'Blob Storage',
+            port: ':9000',
+            summary: 'Single backing S3 bucket partitioned by tenant UID, app slug, and bucket name, plus encrypted pgBackRest backup repository.',
+            rules: [
+              'Keys rewrite to t_<uid>/<app>/<bucket>/<key> so tenants never collide.',
+              'Supports streaming uploads, Range reads, ETag, and multipart uploads.',
+              'Blobs are read-only in the Tenant UI (browse, preview, download only).'
+            ],
+            cli: 'brevity blob put crm attachments file.txt ./file.txt\nbrevity blob presign crm attachments file.txt',
+            files: ['crates/brevityd/src/blob/', 'crates/brevityd/src/s3gw/']
+          },
+          {
+            id: 'localfs',
+            x: 730, y: 188, w: 214, h: 72, color: '--chart-6',
+            label: 'Server POSIX FS Root',
+            sub: '<fs_root>/<uid>/<app>',
+            kind: 'App Filesystem',
+            port: 'Disk / PVC',
+            summary: 'Tenant-rooted directory tree stored on the brevityd host volume and exposed over HTTP and gRPC FUSE.',
+            rules: [
+              'Every path traversal resolves inside openat2(RESOLVE_BENEATH) jail.',
+              'Supports full POSIX semantics including git init and commit over FUSE.',
+              'Regular file writes disable writeback cache for multi-mount coherence.'
+            ],
+            cli: 'brevity mount /mnt/crm --app crm\nbrevity fs ls crm',
+            files: ['crates/brevityd/src/fs/', 'crates/brevity-cli/src/mount/mod.rs']
+          },
+          {
+            id: 'machines',
+            x: 730, y: 274, w: 214, h: 72, color: '--chart-1',
+            label: 'Remote Machines Fleet',
+            sub: 'Linux / macOS · Outbound',
+            kind: 'Compute Fleet',
+            port: 'Dials :50051',
+            summary: 'Personal workstations behind NAT or ephemeral cloud containers running brevity machine daemon with local default-deny machine.toml.',
+            rules: [
+              'Enrolls with human-minted brv_join_ token to obtain machine-only brv_mach_ key.',
+              'Exposes fs, exec/pty, TCP/Unix tunnels, Browser CDP, VNC screen, and clipboard.',
+              'Revocation or Ctrl+C severs all active streams immediately.'
+            ],
+            cli: 'brevity machine init --name my-laptop\nbrevity machine join --join-token brv_join_...\nbrevity machine daemon',
+            files: ['crates/brevity-cli/src/machine/', 'crates/brevityd/src/machines/']
+          }
+        ],
+        edges: [
+          { from: 'agents', to: 'brevityd', label: 'HTTP / PG / S3 / gRPC' },
+          { from: 'ui', to: 'brevityd', label: 'REST + JWT' },
+          { from: 'caddy', to: 'brevityd', label: 'HTTP/WS + h2c' },
+          { from: 'brevityd', to: 'postgres', label: 'SQL + Roles' },
+          { from: 'brevityd', to: 'minio', label: 'S3 API' },
+          { from: 'brevityd', to: 'localfs', label: 'openat2 Jail' },
+          { from: 'machines', to: 'brevityd', label: 'Reverse gRPC', reverse: true }
+        ]
+      },
+      {
+        id: 'auth',
+        tab: 'Auth & Manifests',
+        title: 'Auth Hierarchy, Scoping & .brevity Apply',
+        subtitle: 'Strict separation between human users, scoped agent tokens, and machine credentials.',
+        badge: '4 credential classes',
+        defaultNode: 'tokens',
+        steps: [
+          'Root Admin key bootstraps initial users and creates tenants. Human users log in to receive signed JWTs.',
+          'Tenant owners mint brv_ agent tokens with app_scopes, machine_scopes, and fine-grained capabilities.',
+          'Human members mint brv_join_ tokens so machines can enroll for isolated brv_mach_ credentials.',
+          'Agents apply a .brevity manifest to provision app schemas, tracked SQL migrations, S3 buckets, and FS dirs.'
+        ],
+        nodes: [
+          {
+            id: 'root_user',
+            x: 16, y: 24, w: 235, h: 82, color: '--chart-1',
+            label: 'Root Key & User JWT',
+            sub: 'Bootstrap · Tenants · Joins',
+            kind: 'Human / Admin Auth',
+            port: 'POST /v1/auth/login',
+            summary: 'Root key operates control plane only. Human users hold tenant roles (owner, member, viewer) and sign into the Tenant UI.',
+            rules: [
+              'Passwords hashed with Argon2id. JWTs signed with master key.',
+              'Only human owners/members or root admin can mint brv_join_ tokens.',
+              'User tokens pass ?tenant=<slug> when switching between tenants.'
+            ],
+            cli: 'brevity login --email demo@acme.dev --password ...\nbrevity tenant create acme',
+            files: ['crates/brevityd/src/control/auth.rs', 'crates/brevityd/src/control/tenants.rs']
+          },
+          {
+            id: 'tokens',
+            x: 16, y: 142, w: 235, h: 86, color: '--primary',
+            label: 'Agent Tokens (brv_)',
+            sub: 'apps · machines · caps',
+            kind: 'Runtime Credential',
+            port: '/v1/tenants/{t}/tokens',
+            summary: 'SHA-256 hashed bearer tokens scoped to one tenant, specific apps, specific machines, and explicit capability grants.',
+            rules: [
+              'Cached in moka for 5s. Revocation drops cache and kills PG proxy sessions.',
+              'Also mints paired S3 access/secret keys encrypted via AES-256-GCM envelope.',
+              'Cannot mint or list machine join tokens (enforced 403).'
+            ],
+            cli: 'brevity token create --tenant acme --agent bot \\\n  --apps crm --machines tag:dev \\\n  --caps db:write,fs:read,machine:exec',
+            files: ['crates/brevityd/src/control/tokens.rs', 'crates/brevity-core/src/auth.rs']
+          },
+          {
+            id: 'mach_creds',
+            x: 16, y: 262, w: 235, h: 78, color: '--chart-5',
+            label: 'Join & Machine Keys',
+            sub: 'brv_join_ -> brv_mach_',
+            kind: 'Machine Auth',
+            port: 'POST /v1/machines/enroll',
+            summary: 'Two-step enrollment separates short-lived join tokens from long-lived machine tunnel credentials stored at mode 0600.',
+            rules: [
+              'brv_join_ tokens support max_uses, expires_at, forced_tags, and ephemeral_only.',
+              'brv_mach_ tokens are rejected on every HTTP, DB, Blob, and FS endpoint.',
+              'Ephemeral workers hold brv_mach_ in memory only and write no disk file.'
+            ],
+            cli: 'brevity machine token create --tenant acme --name pc --max-uses 1\nbrevity machine join --join-token brv_join_...',
+            files: ['crates/brevityd/src/machines/http.rs', 'crates/brevity-cli/src/machine/daemon.rs']
+          },
+          {
+            id: 'manifest',
+            x: 375, y: 34, w: 225, h: 112, color: '--chart-2',
+            label: '.brevity v1 Manifest',
+            sub: 'TOML + inline/sql_file',
+            kind: 'App Definition',
+            port: 'POST /v1/apps/apply',
+            summary: 'Single declarative file defining an app slug, ordered SQL migrations (inline or sql_file), blob buckets, and initial filesystem dirs.',
+            rules: [
+              'Unknown TOML keys fail validation strictly.',
+              'Each migration computes a SHA-256 checksum to detect drift.',
+              'Applying is idempotent: applied migrations verify checksum and skip.'
+            ],
+            cli: 'brevity apply ./example/crm.brevity\nbrevity status crm',
+            files: ['crates/brevity-core/src/manifest.rs', 'example/crm.brevity']
+          },
+          {
+            id: 'provisioner',
+            x: 720, y: 34, w: 224, h: 112, color: '--chart-3',
+            label: 'Resource Provisioner',
+            sub: 'Schema · Buckets · Dirs',
+            kind: 'Apply Engine',
+            port: 'Transactional',
+            summary: 'Executes pending SQL migrations inside app_<slug>, records checksums in app_migrations, creates S3 bucket markers, and initializes FS dirs.',
+            rules: [
+              'Runs DDL under advisory lock per tenant database.',
+              'Refreshes the DB catalog cache after schema version changes.',
+              'Grants scoped schema usage and table privileges to tenant roles.'
+            ],
+            cli: 'GET /v1/apps/crm\nGET /v1/apps/crm/migrations',
+            files: ['crates/brevityd/src/apply.rs', 'crates/brevityd/src/blob/store.rs']
+          },
+          {
+            id: 'audit',
+            x: 375, y: 220, w: 569, h: 110, color: '--chart-4',
+            label: 'Asynchronous Audit Batcher',
+            sub: 'audit_logs (tenant · user · agent · token · surface · action · latency)',
+            kind: 'Observability',
+            port: 'GET /v1/tenants/{t}/audit',
+            summary: 'Collects structured audit events across DB, Blob, FS, PITR, and Machine surfaces without blocking request hot paths.',
+            rules: [
+              'Flushes batched inserts into control DB audit_logs table.',
+              'Records command exit codes, file writes, tunnel closes, screen inputs, and lease actions.',
+              'Queryable via brevity audit tail --tenant <slug>.'
+            ],
+            cli: 'brevity audit tail --tenant acme --limit 50',
+            files: ['crates/brevityd/src/control/audit.rs']
+          }
+        ],
+        edges: [
+          { from: 'root_user', to: 'tokens', label: 'Mints brv_' },
+          { from: 'tokens', to: 'manifest', label: 'db:migrate' },
+          { from: 'manifest', to: 'provisioner', label: 'Checksum + DDL' },
+          { from: 'provisioner', to: 'audit', label: 'Logs apply' },
+          { from: 'tokens', to: 'audit', label: 'Every action' },
+          { from: 'mach_creds', to: 'audit', label: 'Enroll / Revoke' }
+        ]
+      },
+      {
+        id: 'db',
+        tab: 'Database & PITR',
+        title: 'Structured DB, Wire Proxy & Point-in-Time Recovery',
+        subtitle: 'Isolated tenant Postgres databases with REST Auto-CRUD, raw SQL, TLS wire proxy, and continuous WAL PITR.',
+        badge: ':8080 + :5433 + pgBackRest',
+        defaultNode: 'pg_tenant',
+        steps: [
+          'Callers choose Auto-CRUD REST, Raw SQL HTTP, or native Postgres clients over TLS (:5433).',
+          'brevityd maps the caller token to a scoped PostgreSQL role and sets search_path + brevity.* GUCs.',
+          'All mutations run inside PostgreSQL with pgvector, pg_trgm, pgcrypto, and JSONB extensions.',
+          'pgBackRest streams WAL segments to MinIO so owners can stage a recovery DB at any timestamp and promote atomically.'
+        ],
+        nodes: [
+          {
+            id: 'rest_sql',
+            x: 16, y: 24, w: 235, h: 88, color: '--chart-1',
+            label: 'Auto-CRUD & Raw SQL',
+            sub: 'REST filters · Structured Query',
+            kind: 'HTTP Data API',
+            port: ':8080',
+            summary: 'PostgREST-style table CRUD, structured UI query endpoint, distinct column values, and parameterized raw SQL with timeout enforcement.',
+            rules: [
+              'Filters support eq, neq, gt, gte, lt, lte, ilike, in, and is.null.',
+              'PATCH and DELETE require at least one filter to prevent accidental wipes.',
+              'Sets transaction-local GUCs: brevity.tenant_id, user_id, agent_id, token_id.'
+            ],
+            cli: 'GET /v1/apps/crm/db/tables/deals?stage=eq.proposal\nPOST /v1/apps/crm/db/sql\nPOST /v1/apps/crm/db/tables/deals/query',
+            files: ['crates/brevityd/src/db/rest.rs', 'crates/brevityd/src/db/query.rs', 'crates/brevityd/src/db/sql.rs']
+          },
+          {
+            id: 'pgproxy',
+            x: 16, y: 146, w: 235, h: 88, color: '--chart-2',
+            label: 'TLS PG Wire Proxy',
+            sub: 'psql · psycopg · pgx · sqlx',
+            kind: 'Native Protocol',
+            port: ':5433 (TLS)',
+            summary: 'Speaks native PostgreSQL v3 wire protocol over mandatory TLS using the Brevity bearer token as password.',
+            rules: [
+              'Rejects plaintext sessions with a fatal TLS-required error.',
+              'Database name selects one app schema or "brevity" for all authorized schemas.',
+              'Token revocation immediately terminates all active proxy TCP sessions.'
+            ],
+            cli: 'psql "$(brevity db url --app crm)" -c "SELECT * FROM contacts;"',
+            files: ['crates/brevityd/src/pgproxy/mod.rs']
+          },
+          {
+            id: 'roles',
+            x: 365, y: 66, w: 225, h: 118, color: '--primary',
+            label: 'Role Pool & Catalog',
+            sub: 'Per-token PG roles + schema',
+            kind: 'DB Security',
+            port: 'Internal',
+            summary: 'Maintains scoped connection pools per token role and caches introspected table, column, and FK metadata.',
+            rules: [
+              'db:read tokens receive SELECT-only privileges on authorized schemas.',
+              'db:write tokens receive INSERT, UPDATE, DELETE on authorized schemas.',
+              'Catalog cache invalidates automatically after .brevity migrations.'
+            ],
+            cli: 'GET /v1/apps/crm/db/schema',
+            files: ['crates/brevityd/src/db/roles.rs', 'crates/brevityd/src/db/catalog.rs']
+          },
+          {
+            id: 'pg_tenant',
+            x: 705, y: 24, w: 239, h: 122, color: '--chart-3',
+            label: 'Tenant DB (t_<uid>)',
+            sub: 'app_crm · extensions · WAL',
+            kind: 'PostgreSQL 16',
+            port: ':5432',
+            summary: 'One physical PostgreSQL database per tenant, subdivided into one schema per app.',
+            rules: [
+              'Tenants cannot see or join across another tenant database.',
+              'Cross-app queries inside one tenant work via POST /v1/db/sql when scoped.',
+              'archive_mode = on streams WAL to pgBackRest stanza.'
+            ],
+            cli: 't_cfedca5m7zwz -> app_crm.contacts, app_crm.deals',
+            files: ['deploy/postgres/start.sh', 'deploy/postgres/pgbackrest.conf']
+          },
+          {
+            id: 'pitr',
+            x: 365, y: 232, w: 579, h: 98, color: '--chart-4',
+            label: 'PITR Engine (pgBackRest -> Temp PG -> Stage -> Atomic Swap)',
+            sub: 'Async 202 job · Inspect staging schema · Promote or Cleanup',
+            kind: 'Disaster Recovery',
+            port: '/v1/tenants/{t}/recovery',
+            summary: 'Restores the tenant database to an exact RFC3339 target time in an isolated temporary Postgres instance, copies data to a staging schema or DB, and swaps atomically on promote.',
+            rules: [
+              'Semaphore limits heavy restores to prevent disk or CPU exhaustion.',
+              'Supports single-app schema restore (--app crm) or full tenant DB restore.',
+              'Owners inspect staged data before running promote or cleanup.'
+            ],
+            cli: 'brevity recovery start --tenant acme --app crm --target 2026-12-11T06:00:00Z\nbrevity recovery status --tenant acme <job-id>\nbrevity recovery promote --tenant acme <job-id>',
+            files: ['crates/brevityd/src/pitr/api.rs', 'crates/brevityd/src/pitr/worker.rs']
+          }
+        ],
+        edges: [
+          { from: 'rest_sql', to: 'roles', label: 'Scoped Tx' },
+          { from: 'pgproxy', to: 'roles', label: 'Wire Relay' },
+          { from: 'roles', to: 'pg_tenant', label: 'search_path + GUCs' },
+          { from: 'pg_tenant', to: 'pitr', label: 'WAL -> Restore' }
+        ]
+      },
+      {
+        id: 'blob_fs',
+        tab: 'Blobs & Filesystem',
+        title: 'Blob Storage (HTTP + S3 Gateway) & POSIX Filesystem (HTTP + FUSE)',
+        subtitle: 'Dual-access storage: native S3 SDKs and Linux FUSE mounts alongside universal HTTP fallbacks.',
+        badge: ':8080 + :9001 + :50051',
+        defaultNode: 'fuse_client',
+        steps: [
+          'Blob writes arrive via HTTP PUT or AWS SigV4 (:9001) using virtual bucket name <app>--<bucket>.',
+          'brevityd rewrites object keys to t_<uid>/<app>/<bucket>/<key> inside the shared S3/MinIO bucket.',
+          'POSIX filesystem calls arrive via HTTP (/fs/file) or Linux FUSE (brevity mount -> gRPC FsService :50051).',
+          'Every path operation resolves inside an OS-enforced openat2(RESOLVE_BENEATH) jail so symlinks cannot escape.'
+        ],
+        nodes: [
+          {
+            id: 'blob_http',
+            x: 16, y: 18, w: 235, h: 72, color: '--chart-1',
+            label: 'Blob HTTP & Presign',
+            sub: 'PUT / GET / HEAD / Presign',
+            kind: 'HTTP Blob API',
+            port: ':8080',
+            summary: 'Streams arbitrary binary objects directly to and from S3 with Range, ETag, and HMAC-signed temporary URLs.',
+            rules: [
+              'Enforces blob:read and blob:write capabilities plus app scope.',
+              'Presigned URLs support GET or PUT up to 86400s TTL.',
+              'Works from any HTTP client without AWS credentials.'
+            ],
+            cli: 'brevity blob put crm attachments report.pdf ./report.pdf\nbrevity blob presign crm attachments report.pdf --ttl-secs 900',
+            files: ['crates/brevityd/src/blob/http.rs']
+          },
+          {
+            id: 's3_gw',
+            x: 16, y: 106, w: 235, h: 72, color: '--chart-2',
+            label: 'S3 SigV4 Gateway',
+            sub: 'boto3 · aws cli · aws-sdk',
+            kind: 'S3 Protocol',
+            port: ':9001',
+            summary: 'Path-style S3 server verifying AWS Signature V4 requests with per-token access keys and mapping virtual buckets.',
+            rules: [
+              'Requires direct:s3 plus blob:read or blob:write.',
+              'Bijection maps <app>--<bucket> to tenant/app/bucket prefix.',
+              'Supports ListObjectsV2, Get/Put/Delete, and Multipart uploads.'
+            ],
+            cli: 'eval "$(brevity blob env --app crm --s3-port 9001)"\naws s3 ls s3://crm--attachments/',
+            files: ['crates/brevityd/src/s3gw/mod.rs', 'crates/brevity-core/src/ids.rs']
+          },
+          {
+            id: 's3_back',
+            x: 375, y: 58, w: 245, h: 80, color: '--chart-4',
+            label: 'Backing S3 / MinIO',
+            sub: 't_<uid>/<app>/<bucket>/<key>',
+            kind: 'Object Store',
+            port: ':9000',
+            summary: 'Shared physical bucket with deterministic tenant and app key prefix isolation.',
+            rules: [
+              'Zero per-tenant bucket explosion in S3 or MinIO.',
+              'Prefix checks strip internal paths before returning keys to callers.',
+              'Works with local MinIO or production AWS S3 / R2.'
+            ],
+            cli: 'BREVITY_S3_ENDPOINT=http://minio:9000\nBREVITY_S3_BUCKET=brevity-local',
+            files: ['crates/brevityd/src/blob/store.rs']
+          },
+          {
+            id: 'fs_http',
+            x: 16, y: 212, w: 235, h: 72, color: '--chart-5',
+            label: 'FS HTTP Fallback',
+            sub: 'macOS / Windows / No-FUSE',
+            kind: 'HTTP FS API',
+            port: ':8080',
+            summary: 'Read, write, list, mkdir, rename, and delete app files over plain HTTP with ETag concurrency checks.',
+            rules: [
+              'Used by Tenant UI Monaco editor and non-Linux agents.',
+              'Supports Range reads, ETag, and If-Match (412 on concurrent edit).',
+              'Supports presigned file downloads for media previews.'
+            ],
+            cli: 'brevity fs mkdir crm notes\nbrevity fs put crm notes/plan.md ./plan.md\nbrevity fs cat crm notes/plan.md',
+            files: ['crates/brevityd/src/fs/http.rs']
+          },
+          {
+            id: 'fuse_client',
+            x: 16, y: 300, w: 235, h: 72, color: '--primary',
+            label: 'Linux FUSE (brevity mount)',
+            sub: 'POSIX + git + editors',
+            kind: 'FUSE3 Client',
+            port: 'gRPC :50051',
+            summary: 'Mounts one app or the entire authorized tenant tree as a normal Linux directory over gRPC FsService.',
+            rules: [
+              'Supports open, read, write, rename, symlink, mkdir, fsync, and git commit.',
+              'Uses FOPEN_DIRECT_IO when cache_ttl=0 and disables writeback cache.',
+              'Can run inside the agent container or a least-privilege sidecar.'
+            ],
+            cli: 'brevity mount /workspace/crm --app crm --grpc-url http://127.0.0.1:50051',
+            files: ['crates/brevity-cli/src/mount/mod.rs', 'crates/brevity-proto/proto/fs.proto']
+          },
+          {
+            id: 'fs_jail',
+            x: 375, y: 252, w: 225, h: 86, color: '--chart-3',
+            label: 'gRPC FsService + Jail',
+            sub: 'openat2(RESOLVE_BENEATH)',
+            kind: 'Server FS Engine',
+            port: ':50051',
+            summary: 'Handles open file descriptors with TTL reaping and enforces kernel-level directory confinement.',
+            rules: [
+              'Every path resolves relative to the app dir fd with RESOLVE_BENEATH.',
+              'Symlinks pointing outside the app root fail with EACCES / EXDEV.',
+              'Routes x-brevity-machine metadata directly to a connected machine tunnel.'
+            ],
+            cli: 'FsService: Lookup, GetAttr, ReadDirPlus, Open, Read, Write, Rename',
+            files: ['crates/brevityd/src/fs/grpc.rs', 'crates/brevityd/src/fs/jail.rs']
+          },
+          {
+            id: 'fs_disk',
+            x: 720, y: 252, w: 224, h: 86, color: '--chart-6',
+            label: 'Storage Volume',
+            sub: '/var/lib/brevity/fs/<uid>',
+            kind: 'POSIX Volume',
+            port: 'Local / NFS / EFS',
+            summary: 'Durable directory tree backed by local SSD, cloud block volume, or shared POSIX storage.',
+            rules: [
+              'Each tenant gets an isolated top-level UID directory.',
+              'Permissions enforce 0700 ownership by the brevityd service user.',
+              'Can be backed up with standard volume snapshots.'
+            ],
+            cli: 'BREVITY_FS_ROOT=/var/lib/brevity/fs',
+            files: ['docker-compose.yml']
+          }
+        ],
+        edges: [
+          { from: 'blob_http', to: 's3_back', label: 'HTTP Stream' },
+          { from: 's3_gw', to: 's3_back', label: 'SigV4 Rewrite' },
+          { from: 'fs_http', to: 'fs_jail', label: 'Jail Ops' },
+          { from: 'fuse_client', to: 'fs_jail', label: 'gRPC FsService' },
+          { from: 'fs_jail', to: 'fs_disk', label: 'openat2 FD' }
+        ]
+      },
+      {
+        id: 'ui',
+        tab: 'Tenant Web UI',
+        title: 'Tenant Web UI Architecture (:6623)',
+        subtitle: 'Human-facing React, Tailwind, and shadcn/ui browser workspace for Files, Blobs, and NocoDB-style Database Studio.',
+        badge: 'Human users only · No Admin UI',
+        defaultNode: 'db_studio',
+        steps: [
+          'Tenant user logs in via POST /v1/auth/login and receives a JWT plus accessible tenants list.',
+          'Workspace switcher loads apps for the selected tenant and routes to Files, Blobs, or Database views.',
+          'Files view edits text in Monaco with ETag optimistic locking and previews Markdown, images, audio, video, and PDF.',
+          'Database Studio queries tables via structured JSON filters and persists shared/personal views and SQL queries.'
+        ],
+        nodes: [
+          {
+            id: 'shell',
+            x: 16, y: 24, w: 220, h: 280, color: '--primary',
+            label: 'Workspace Shell',
+            sub: 'Auth · Tenant/App Switch',
+            kind: 'App Frame',
+            port: ':6623',
+            summary: 'Single-page React app built with Vite, Tailwind CSS, and shadcn/ui primitives.',
+            rules: [
+              'Loads /v1/auth/me to list tenants a user belongs to.',
+              'Switches active tenant and app context across all panels.',
+              'Admin accounts have no web UI by design.'
+            ],
+            cli: 'http://127.0.0.1:6623\nGET /v1/auth/me',
+            files: ['web/src/App.tsx', 'web/src/lib/api.ts']
+          },
+          {
+            id: 'files_ui',
+            x: 360, y: 20, w: 245, h: 82, color: '--chart-1',
+            label: 'File Explorer & Editor',
+            sub: 'Tree · Monaco · Previews',
+            kind: 'FS Surface',
+            port: '/fs/list & /fs/file',
+            summary: 'Browse directories, upload/rename/delete files, edit code/text in Monaco, and render Markdown, SVG, image, audio, video, or PDF previews.',
+            rules: [
+              'Sends If-Match ETag on save to avoid overwriting concurrent agent edits.',
+              'Unsupported binary types offer direct download.',
+              'Markdown renders via react-markdown + remark-gfm.'
+            ],
+            cli: 'GET /v1/apps/{app}/fs/list\nPUT /v1/apps/{app}/fs/file/{path} (If-Match)',
+            files: ['web/src/components/files/']
+          },
+          {
+            id: 'blobs_ui',
+            x: 360, y: 120, w: 245, h: 82, color: '--chart-4',
+            label: 'Blob Browser (Read-Only)',
+            sub: 'Buckets · Prefix · Preview',
+            kind: 'Blob Surface',
+            port: '/blobs/{bucket}',
+            summary: 'Read-only explorer for S3 buckets declared in the app manifest. Supports prefix navigation, metadata inspection, preview, and download.',
+            rules: [
+              'Blobs cannot be edited inline in the UI.',
+              'Uses presigned or authenticated streaming GET for previews.',
+              'Displays object size, content type, ETag, and last modified timestamp.'
+            ],
+            cli: 'GET /v1/apps/{app}/blobs/{bucket}?prefix=...',
+            files: ['web/src/components/blobs/']
+          },
+          {
+            id: 'db_studio',
+            x: 360, y: 220, w: 245, h: 92, color: '--chart-2',
+            label: 'Database Studio',
+            sub: 'Grid · Kanban · Gallery · SQL',
+            kind: 'DB Surface',
+            port: '/tables/{t}/query & /ui/*',
+            summary: 'NocoDB-inspired multi-view table workbench with filter builder, sorting, grouping, record drawer, CSV/JSON export, and saved SQL studio.',
+            rules: [
+              'Supports Grid, Kanban (drag-to-move updates row), Gallery, Calendar, and Form views.',
+              'Creates, updates, and deletes personal or team-shared views and saved SQL queries.',
+              'Renders fs:// and blob:// links inline inside record cells.'
+            ],
+            cli: 'POST /v1/apps/{app}/db/tables/{t}/query\nGET/POST /v1/apps/{app}/ui/views\nGET/POST /v1/ui/queries',
+            files: ['web/src/components/db/', 'crates/brevityd/src/ui/mod.rs']
+          },
+          {
+            id: 'ui_api',
+            x: 730, y: 80, w: 214, h: 170, color: '--chart-3',
+            label: 'brevityd UI & Data API',
+            sub: 'ui_views · saved_queries',
+            kind: 'Backend Store',
+            port: ':8080',
+            summary: 'Serves schema introspection, structured JSON queries, file/blob operations, and control-plane persistence for views and saved queries.',
+            rules: [
+              'CORS configured via BREVITY_CORS_ORIGINS.',
+              'Exposes X-Total-Count, ETag, and Content-Disposition headers.',
+              'Applies identical tenant and role checks as CLI and API callers.'
+            ],
+            cli: 'BREVITY_CORS_ORIGINS=http://127.0.0.1:6623',
+            files: ['crates/brevityd/src/ui/mod.rs', 'crates/brevityd/migrations/0002_ui.sql']
+          }
+        ],
+        edges: [
+          { from: 'shell', to: 'files_ui', label: 'Files Tab' },
+          { from: 'shell', to: 'blobs_ui', label: 'Blobs Tab' },
+          { from: 'shell', to: 'db_studio', label: 'Database Tab' },
+          { from: 'files_ui', to: 'ui_api', label: 'HTTP FS' },
+          { from: 'blobs_ui', to: 'ui_api', label: 'HTTP Blobs' },
+          { from: 'db_studio', to: 'ui_api', label: 'Query + Views' }
+        ]
+      },
+      {
+        id: 'machines_core',
+        tab: 'Machines: Tunnel & Auth',
+        title: 'Brevity Machines: Reverse Tunnel, Policy & Leases',
+        subtitle: 'Outbound bidirectional gRPC session behind NAT with local default-deny policy, SIGHUP reload, and TTL leases.',
+        badge: 'Zero inbound ports on machines',
+        defaultNode: 'registry',
+        steps: [
+          'Human tenant member mints a brv_join_ token. Machine exchanges it at POST /v1/machines/enroll for brv_mach_.',
+          'brevity machine daemon opens MachineService::Session to brevityd :50051 with Hello capabilities, roots, and services.',
+          'brevityd registers the live multiplexed session in MachineRegistry and sends 20s pings with system info heartbeats.',
+          'Agent calls check tenant + machine_scopes + capabilities + TTL lease conflicts, then multiplex unary or stream frames.'
+        ],
+        nodes: [
+          {
+            id: 'agent_caller',
+            x: 16, y: 30, w: 225, h: 96, color: '--chart-1',
+            label: 'Cloud Agent / CLI',
+            sub: 'brv_ token + machine_scopes',
+            kind: 'Caller',
+            port: 'HTTP/WS/gRPC',
+            summary: 'Calls machine endpoints by slug without knowing the machine IP address or NAT topology.',
+            rules: [
+              'machine_scopes: inherit_apps, all, list, tags, or none.',
+              'Offline machine fails fast with 503 machine_offline + last_seen_at.',
+              'Optional ?wait=0..30 holds the request until the machine reconnects.'
+            ],
+            cli: 'brevity machine ls --status online\nbrevity machine ping my-laptop --wait 10',
+            files: ['crates/brevityd/src/machines/http.rs']
+          },
+          {
+            id: 'leases',
+            x: 16, y: 174, w: 225, h: 96, color: '--chart-4',
+            label: 'Lease & Reaper Engine',
+            sub: 'all · screen · browser · exec · fs',
+            kind: 'Coordination',
+            port: 'Postgres + Bg Task',
+            summary: 'Shared access by default with opt-in exclusive TTL leases per surface, plus automatic cleanup of stale ephemeral workers.',
+            rules: [
+              'Mutating calls by another caller on a leased surface return 409 machine_leased.',
+              'Read-only calls (e.g. screenshot during screen lease) remain allowed.',
+              'Ephemeral machines remove immediately on GracefulShutdown or after grace_secs.'
+            ],
+            cli: 'brevity machine lease acquire my-laptop --surface browser --ttl 300\nbrevity machine lease release my-laptop --surface browser',
+            files: ['crates/brevityd/src/machines/leases.rs', 'crates/brevityd/src/machines/reaper.rs']
+          },
+          {
+            id: 'registry',
+            x: 365, y: 46, w: 230, h: 208, color: '--primary',
+            label: 'MachineRegistry Hub',
+            sub: 'Multiplexed gRPC Sessions',
+            kind: 'Tunnel Hub',
+            port: ':50051 + :8080',
+            summary: 'Maps machine_id to its live bidirectional gRPC session, correlates stream_id unary/stream RPCs, and enforces flow control.',
+            rules: [
+              'Replaces duplicate reconnect sessions cleanly without dangling tunnels.',
+              'Per-stream 64 KiB chunks + 2 MiB credit window isolates slow streams.',
+              'Revoking a machine sends Revoked frame and drops the session immediately.'
+            ],
+            cli: 'MachineService::Session (UnaryRequest, StreamOpen, StreamData, Ping)',
+            files: ['crates/brevityd/src/machines/registry.rs', 'crates/brevityd/src/machines/grpc.rs', 'crates/brevity-proto/proto/machine.proto']
+          },
+          {
+            id: 'daemon',
+            x: 720, y: 24, w: 224, h: 112, color: '--chart-2',
+            label: 'brevity machine daemon',
+            sub: 'systemd / LaunchAgent / Docker',
+            kind: 'Machine Agent',
+            port: 'Outbound gRPC',
+            summary: 'Runs locally on Linux or macOS, reconnects with jittered backoff, and dispatches every frame through the local policy gate.',
+            rules: [
+              'Stores brv_mach_ separately in machine-credentials.toml (mode 0600).',
+              'Handles SIGHUP live reload via brevity machine reload without disconnecting.',
+              'Shuts down child processes and FDs cleanly when tunnel disconnects.'
+            ],
+            cli: 'brevity machine service install\nbrevity machine reload\nbrevity machine test',
+            files: ['crates/brevity-cli/src/machine/daemon.rs', 'crates/brevity-cli/src/machine/service.rs']
+          },
+          {
+            id: 'policy',
+            x: 720, y: 176, w: 224, h: 112, color: '--chart-3',
+            label: 'machine.toml Policy',
+            sub: 'Default-Deny or preset = "full"',
+            kind: 'Local Firewall',
+            port: '~/.brevity/machine.toml',
+            summary: 'Nginx-style strict local configuration controlling every capability the machine offers to Brevity.',
+            rules: [
+              'Every surface starts disabled unless explicitly enabled or preset = "full".',
+              'Scrubs denied_env secrets (AWS/Brevity keys) from all exec environments.',
+              'Limits net dialing strictly to loopback and declared Unix sockets.'
+            ],
+            cli: 'brevity machine init --name box --preset full --ephemeral\nbrevity machine test',
+            files: ['crates/brevity-core/src/machine_config.rs']
+          }
+        ],
+        edges: [
+          { from: 'agent_caller', to: 'registry', label: 'HTTP / WS / gRPC' },
+          { from: 'leases', to: 'registry', label: 'Lease Guard' },
+          { from: 'daemon', to: 'registry', label: 'Reverse gRPC', reverse: true },
+          { from: 'daemon', to: 'policy', label: 'Policy Check' }
+        ]
+      },
+      {
+        id: 'machines_features',
+        tab: 'Machines: Capabilities',
+        title: 'How Each Machine Feature Works End-to-End',
+        subtitle: 'Exec/PTY, Remote FS + FUSE, TCP/Unix Tunnels, Browser CDP, Desktop VNC Screen, Clipboard, and Attach.',
+        badge: '7 local-feel interfaces',
+        defaultNode: 'feat_browser',
+        steps: [
+          'Every capability multiplexes over the single outbound gRPC Session using UnaryRequest or flow-controlled StreamOpen.',
+          'Exec and PTY spawn isolated Unix process groups (setsid) so timeouts and cancels terminate the entire process tree.',
+          'Browser CDP and TCP/Unix tunnels expose remote loopback ports locally on 127.0.0.1 so tools like agent-browser work unchanged.',
+          'brevity machine attach orchestrates FUSE mount, all service tunnels, and an auto-renewed lease from one command.'
+        ],
+        nodes: [
+          {
+            id: 'feat_exec',
+            x: 16, y: 20, w: 240, h: 78, color: '--chart-1',
+            label: '1. Exec & Interactive PTY',
+            sub: 'POST /exec · WS /pty',
+            kind: 'Command Surface',
+            port: 'machine:exec',
+            summary: 'Runs argv or shell commands (unary JSON or NDJSON stream) and full interactive PTY sessions with terminal resize and signals.',
+            rules: [
+              'Runs inside a setsid process group. Timeouts and cancels signal -pgid.',
+              'Enforces allowed_prefixes, max_concurrent, timeout_secs, and denied_env.',
+              'brevity machine shell puts local tty in raw mode and forwards SIGWINCH.'
+            ],
+            cli: 'brevity machine exec box -- uname -a\nbrevity machine shell box --cwd ~/Code',
+            files: ['crates/brevity-cli/src/machine/exec.rs', 'crates/brevityd/src/machines/exec.rs']
+          },
+          {
+            id: 'feat_fs',
+            x: 16, y: 118, w: 240, h: 78, color: '--chart-2',
+            label: '2. Remote FS & FUSE',
+            sub: '/fs/* HTTP · mount --machine',
+            kind: 'Filesystem Surface',
+            port: 'machine:fs:read/write',
+            summary: 'Exposes configured [[fs.roots]] (or / under preset=full) over HTTP and Linux FUSE using the same FsService gRPC protocol.',
+            rules: [
+              'Linux uses openat2(RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS).',
+              'macOS verifies every step with O_NOFOLLOW and F_GETPATH prefix check.',
+              'Honors per-root read_only flags, Range, ETag, and If-Match.'
+            ],
+            cli: 'brevity machine fs ls box code\nbrevity mount /mnt/box --machine box',
+            files: ['crates/brevity-cli/src/machine/fs_jail.rs', 'crates/brevityd/src/machines/fs_http.rs']
+          },
+          {
+            id: 'feat_net',
+            x: 16, y: 216, w: 240, h: 78, color: '--chart-3',
+            label: '3. TCP & Unix Tunnels',
+            sub: 'WS /tunnel · Credit Window',
+            kind: 'Network Surface',
+            port: 'machine:tunnel',
+            summary: 'Bridges a local TCP port or Unix domain socket on the agent side to a declared service or allowed loopback port on the machine.',
+            rules: [
+              'Awaits daemon StreamOpened before completing WebSocket upgrade so policy denials return HTTP 403/502.',
+              'Rejects non-loopback IPs and undeclared ports by default.',
+              '64 KiB chunks + 2 MiB window prevents head-of-line blocking.'
+            ],
+            cli: 'brevity machine tunnel box --service ollama --local 127.0.0.1:11434\nbrevity machine tunnel box --service docker --local unix:///tmp/docker.sock',
+            files: ['crates/brevity-cli/src/machine/net.rs', 'crates/brevityd/src/machines/net.rs']
+          },
+          {
+            id: 'feat_bus',
+            x: 382, y: 20, w: 196, h: 274, color: '--primary',
+            label: 'Multiplexed Tunnel',
+            sub: 'Unary + Credit Streams',
+            kind: 'Shared Transport',
+            port: 'gRPC :50051',
+            summary: 'Single bidirectional gRPC Session carrying every unary RPC and binary stream concurrently over HTTP/2.',
+            rules: [
+              'UnaryRequest handles exec, fs ops, browser ensure, screenshots, input, and clipboard.',
+              'StreamOpen handles streaming exec, PTY, TCP/Unix tunnels, and raw RFB VNC.',
+              'Per-stream credit grants isolate slow VNC or large file transfers.'
+            ],
+            cli: 'MachineFrame { UnaryResponse, StreamOpened, StreamData, StreamClose }',
+            files: ['crates/brevity-proto/proto/machine.proto', 'crates/brevityd/src/machines/registry.rs']
+          },
+          {
+            id: 'feat_browser',
+            x: 704, y: 20, w: 240, h: 78, color: '--chart-6',
+            label: '4. Browser CDP Helper',
+            sub: 'browser/ensure + Host Rewrite',
+            kind: 'Browser Surface',
+            port: 'Service: cdp',
+            summary: 'Attaches to an existing Chrome, Brave, or Chromium CDP port or launches a dedicated profile, then proxies CDP locally.',
+            rules: [
+              'Rewrites Host header to 127.0.0.1:<remote_port> so Chrome accepts requests.',
+              'Rewrites webSocketDebuggerUrl in /json/version to the local port.',
+              'Connect agent-browser --cdp 9222 or Playwright directly to localhost.'
+            ],
+            cli: 'brevity machine browser box --local-port 9222\nagent-browser --cdp 9222 open https://example.com',
+            files: ['crates/brevity-cli/src/machine/browser.rs', 'crates/brevity-cli/src/machine/client_tunnel.rs']
+          },
+          {
+            id: 'feat_screen',
+            x: 704, y: 118, w: 240, h: 78, color: '--chart-4',
+            label: '5. Desktop Screen & VNC',
+            sub: 'RFB 3.8 · Shot · Input · Filter',
+            kind: 'Screen Surface',
+            port: 'screen:read/control',
+            summary: 'Embedded pure-Rust RFB 3.8 client talks to local VNC (wayvnc, x11vnc, macOS Screen Sharing) with OS-tool fallback.',
+            rules: [
+              'Supports NoAuth and DES VNCAuth, Raw/CopyRect/Zlib decode, PNG/JPEG resize.',
+              'Dispatches click, drag, scroll, type, and key combos over RFB.',
+              'Tokens without screen:control force view-only mode and strip key/pointer frames.'
+            ],
+            cli: 'brevity machine screen shot box --max-width 1280 -o shot.png\nbrevity machine screen click box 640 360\nbrevity machine screen vnc box --local 127.0.0.1:5901 --view-only',
+            files: ['crates/brevity-cli/src/machine/rfb.rs', 'crates/brevity-cli/src/machine/screen.rs', 'crates/brevityd/src/machines/screen.rs']
+          },
+          {
+            id: 'feat_clip',
+            x: 704, y: 216, w: 240, h: 78, color: '--chart-5',
+            label: '6. Clipboard Bridge',
+            sub: 'GET / PUT /clipboard (1 MiB)',
+            kind: 'Clipboard Surface',
+            port: 'machine:clipboard',
+            summary: 'Reads and writes UTF-8 clipboard text across macOS (pbpaste/pbcopy), Wayland (wl-paste/wl-copy), and X11 (xclip/xsel).',
+            rules: [
+              'Honors clipboard.enabled and clipboard.allow_write in machine.toml.',
+              'Caps payloads at 1 MiB to protect tunnel memory.',
+              'Audits every write under surface machine_clipboard.'
+            ],
+            cli: 'brevity machine clipboard get box\nbrevity machine clipboard set box "hello"',
+            files: ['crates/brevity-cli/src/machine/clipboard.rs', 'crates/brevity-cli/src/machine/client_screen.rs']
+          },
+          {
+            id: 'feat_attach',
+            x: 16, y: 344, w: 928, h: 74, color: '--chart-2',
+            label: '7. Composite Orchestrator (brevity machine attach)',
+            sub: 'Mounts FUSE + opens all service tunnels (with CDP rewrite) + auto-renews lease + emits JSON manifest + cleans up on SIGTERM',
+            kind: 'Single-Command Attach',
+            port: 'brevity machine attach <m>',
+            summary: 'One command that wires an entire remote machine into a local agent container and emits a machine-readable JSON manifest.',
+            rules: [
+              'Discovers advertised services and opens ephemeral local tunnels (including CDP rewrite).',
+              'Optionally mounts the remote filesystem over FUSE (--mount) on Linux.',
+              'Renews TTL lease automatically at ttl/2 and releases lease + unmount on SIGINT/SIGTERM.'
+            ],
+            cli: 'brevity machine attach box \\\n  --mount /mnt/box \\\n  --services all \\\n  --lease 300 \\\n  --manifest-out /tmp/box.json',
+            files: ['crates/brevity-cli/src/machine/attach.rs', 'crates/brevity-cli/tests/p_machines_attach.rs']
+          }
+        ],
+        edges: [
+          { from: 'feat_exec', to: 'feat_bus', label: 'Unary + PTY' },
+          { from: 'feat_fs', to: 'feat_bus', label: 'FsOp Unary' },
+          { from: 'feat_net', to: 'feat_bus', label: 'Binary Stream' },
+          { from: 'feat_bus', to: 'feat_browser', label: 'Ensure + cdp' },
+          { from: 'feat_bus', to: 'feat_screen', label: 'RFB / Shot' },
+          { from: 'feat_bus', to: 'feat_clip', label: 'UTF-8 Text' },
+          { from: 'feat_attach', to: 'feat_bus', label: 'Orchestrates All' }
+        ]
+      }
+    ];
+
+    let activeViewId = VIEWS[0].id;
+    let activeNodeId = VIEWS[0].defaultNode;
+
+    function getAnchor(node, target) {
+      const cx1 = node.x + node.w / 2;
+      const cy1 = node.y + node.h / 2;
+      const cx2 = target.x + target.w / 2;
+      const cy2 = target.y + target.h / 2;
+      const dx = cx2 - cx1;
+      const dy = cy2 - cy1;
+
+      if (Math.abs(dx) > Math.abs(dy)) {
+        return dx >= 0
+          ? { x: node.x + node.w, y: cy1 }
+          : { x: node.x, y: cy1 };
+      }
+      return dy >= 0
+        ? { x: cx1, y: node.y + node.h }
+        : { x: cx1, y: node.y };
+    }
+
+    function renderTabs() {
+      const bar = document.getElementById('tab-bar');
+      bar.innerHTML = '';
+      VIEWS.forEach((v) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = v.tab;
+        btn.className = v.id === activeViewId ? 'tab-btn active' : 'tab-btn';
+        btn.addEventListener('click', () => {
+          activeViewId = v.id;
+          activeNodeId = v.defaultNode;
+          renderAll();
+        });
+        bar.appendChild(btn);
+      });
+    }
+
+    function renderDiagram(view) {
+      document.getElementById('view-title').textContent = view.title;
+      document.getElementById('view-subtitle').textContent = view.subtitle;
+      document.getElementById('view-badge').textContent = view.badge;
+
+      const maxY = Math.max(...view.nodes.map((n) => n.y + n.h)) + 24;
+      const width = 960;
+      const nodeMap = Object.fromEntries(view.nodes.map((n) => [n.id, n]));
+
+      let edgesSvg = '';
+      view.edges.forEach((e) => {
+        const a = nodeMap[e.from];
+        const b = nodeMap[e.to];
+        if (!a || !b) return;
+        const p1 = getAnchor(a, b);
+        const p2 = getAnchor(b, a);
+        const mx = (p1.x + p2.x) / 2;
+        const my = (p1.y + p2.y) / 2;
+        const d = Math.abs(p2.x - p1.x) > Math.abs(p2.y - p1.y)
+          ? `M ${p1.x} ${p1.y} C ${mx} ${p1.y}, ${mx} ${p2.y}, ${p2.x} ${p2.y}`
+          : `M ${p1.x} ${p1.y} C ${p1.x} ${my}, ${p2.x} ${my}, ${p2.x} ${p2.y}`;
+        const strokeVar = e.reverse ? 'var(--primary)' : 'var(--muted-foreground)';
+        const marker = e.reverse ? 'url(#arrow-primary)' : 'url(#arrow-muted)';
+        const pillW = Math.max(96, e.label.length * 7.2 + 16);
+        edgesSvg += `
+          <g>
+            <path d="${d}" fill="none" stroke="${strokeVar}" stroke-width="1.75" class="flow-arrow" marker-end="${marker}" opacity="0.85"></path>
+            <rect x="${mx - pillW / 2}" y="${my - 11}" width="${pillW}" height="22" rx="5" fill="var(--card)" stroke="var(--border)" stroke-width="1" opacity="0.96"></rect>
+            <text x="${mx}" y="${my + 4}" text-anchor="middle" font-size="12" fill="var(--muted-foreground)" font-weight="500">${e.label}</text>
+          </g>
+        `;
+      });
+
+      let nodesSvg = '';
+      view.nodes.forEach((n) => {
+        const isActive = n.id === activeNodeId;
+        const stroke = isActive ? `var(${n.color})` : 'var(--border)';
+        const accentFill = `var(${n.color})`;
+        nodesSvg += `
+          <g class="diagram-node" data-node="${n.id}" tabindex="0" role="button" aria-label="${n.label}">
+            <rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" fill="var(--background)" stroke="${stroke}" stroke-width="${isActive ? 2.5 : 1.25}"></rect>
+            <rect x="${n.x}" y="${n.y}" width="6" height="${n.h}" rx="3" fill="${accentFill}"></rect>
+            <text x="${n.x + 16}" y="${n.y + 26}" font-size="13.5" font-weight="600" fill="var(--foreground)">${n.label}</text>
+            <text x="${n.x + 16}" y="${n.y + 46}" font-size="12" fill="var(--muted-foreground)">${n.sub}</text>
+            <text x="${n.x + 16}" y="${n.y + n.h - 11}" font-size="12" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" fill="${accentFill}">${n.port}</text>
+          </g>
+        `;
+      });
+
+      const container = document.getElementById('diagram-container');
+      container.innerHTML = `
+        <svg viewBox="0 0 ${width} ${maxY}" class="diagram-svg">
+          <defs>
+            <marker id="arrow-muted" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--muted-foreground)"></path>
+            </marker>
+            <marker id="arrow-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)"></path>
+            </marker>
+          </defs>
+          ${edgesSvg}
+          ${nodesSvg}
+        </svg>
+      `;
+
+      container.querySelectorAll('.diagram-node').forEach((el) => {
+        const select = () => {
+          activeNodeId = el.getAttribute('data-node');
+          renderDiagram(view);
+          renderDetail(view);
+        };
+        el.addEventListener('click', select);
+        el.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter' || ev.key === ' ') {
+            ev.preventDefault();
+            select();
+          }
+        });
+      });
+
+      const stepsList = document.getElementById('flow-steps');
+      stepsList.innerHTML = '';
+      view.steps.forEach((s, idx) => {
+        const li = document.createElement('li');
+        li.className = 'step-item';
+        li.innerHTML = `
+          <span class="step-num mono">${idx + 1}</span>
+          <span>${s}</span>
+        `;
+        stepsList.appendChild(li);
+      });
+    }
+
+    function renderDetail(view) {
+      const node = view.nodes.find((n) => n.id === activeNodeId) || view.nodes[0];
+      document.getElementById('detail-kind').textContent = node.kind;
+      document.getElementById('detail-title').textContent = node.label;
+      document.getElementById('detail-port').textContent = node.port;
+      document.getElementById('detail-summary').textContent = node.summary;
+
+      const rulesEl = document.getElementById('detail-rules');
+      rulesEl.innerHTML = '';
+      node.rules.forEach((r) => {
+        const li = document.createElement('li');
+        li.textContent = r;
+        rulesEl.appendChild(li);
+      });
+
+      document.getElementById('detail-cli').textContent = node.cli;
+
+      const filesEl = document.getElementById('detail-files');
+      filesEl.innerHTML = '';
+      node.files.forEach((f) => {
+        const chip = document.createElement('span');
+        chip.className = 'file-chip mono';
+        chip.textContent = f;
+        filesEl.appendChild(chip);
+      });
+    }
+
+    function renderAll() {
+      const view = VIEWS.find((v) => v.id === activeViewId) || VIEWS[0];
+      renderTabs();
+      renderDiagram(view);
+      renderDetail(view);
+    }
+
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const root = document.documentElement;
+      const current = root.getAttribute('data-theme');
+      const prefersLight = window.matchMedia('(prefers-color-scheme: light)').matches;
+      if (current === 'light' || (!current && prefersLight)) {
+        root.setAttribute('data-theme', 'dark');
+      } else {
+        root.setAttribute('data-theme', 'light');
+      }
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
