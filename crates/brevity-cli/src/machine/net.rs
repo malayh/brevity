@@ -30,7 +30,7 @@ pub async fn handle_tunnel_stream(
     rx: mpsc::Receiver<DaemonStreamInput>,
     tx: mpsc::Sender<MachineFrame>,
 ) {
-    let target = match resolve_tunnel_target(&policy, &req) {
+    let target = match resolve_tunnel_target(&policy, &req).await {
         Ok(t) => t,
         Err(err) => {
             send_close(&tx, stream_id, Some(err)).await;
@@ -112,7 +112,10 @@ pub async fn handle_tunnel_stream(
     }
 }
 
-fn resolve_tunnel_target(policy: &MachinePolicy, req: &TunnelOpen) -> Result<DialTarget, RpcError> {
+async fn resolve_tunnel_target(
+    policy: &MachinePolicy,
+    req: &TunnelOpen,
+) -> Result<DialTarget, RpcError> {
     let svc_name = req.service.trim();
     if !svc_name.is_empty() {
         if svc_name == "cdp" {
@@ -123,10 +126,19 @@ fn resolve_tunnel_target(policy: &MachinePolicy, req: &TunnelOpen) -> Result<Dia
                     "browser CDP is disabled in machine.toml".to_owned(),
                 ));
             }
-            return Ok(DialTarget::Tcp(format!(
-                "127.0.0.1:{}",
+            let port = if crate::machine::browser::probe_cdp(policy.browser.cdp_port)
+                .await
+                .is_some()
+            {
                 policy.browser.cdp_port
-            )));
+            } else if let Some((active_port, _, _)) =
+                crate::machine::browser::discover_devtools_active_port(policy).await
+            {
+                active_port
+            } else {
+                policy.browser.cdp_port
+            };
+            return Ok(DialTarget::Tcp(format!("127.0.0.1:{port}")));
         }
         if svc_name == "vnc" {
             if !policy.screen.enabled {

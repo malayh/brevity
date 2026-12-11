@@ -164,6 +164,10 @@ pub async fn start_browser_proxy(
         .as_u64()
         .ok_or_else(|| anyhow!("missing remote_port"))? as u16;
     let browser = ensured["browser"].as_str().unwrap_or("chromium").to_owned();
+    let ensured_ws_path = ensured["ws_path"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
 
     let ws_tunnel_url = build_tunnel_ws_url(base_url, machine, tenant, wait, Some("cdp"), None)?;
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], local_port))).await?;
@@ -204,7 +208,8 @@ pub async fn start_browser_proxy(
             _ => None,
         },
         None => None,
-    };
+    }
+    .or_else(|| ensured_ws_path.map(|p| format!("ws://127.0.0.1:{actual_local_port}{p}")));
 
     Ok(BrowserProxyHandle {
         local_port: actual_local_port,
@@ -249,6 +254,7 @@ async fn handle_cdp_rewrite_conn(
         AUTHORIZATION,
         HeaderValue::from_str(&format!("Bearer {token}"))?,
     );
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (ws_stream, _) = tokio_tungstenite::connect_async(req).await?;
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
 
@@ -392,6 +398,7 @@ where
         AUTHORIZATION,
         HeaderValue::from_str(&format!("Bearer {token}"))?,
     );
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (ws_stream, _) = tokio_tungstenite::connect_async(req).await?;
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
     let mut buf = vec![0u8; 32 * 1024];

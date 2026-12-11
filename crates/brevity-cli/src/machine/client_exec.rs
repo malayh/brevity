@@ -146,6 +146,7 @@ pub async fn run_shell_cli(
         HeaderValue::from_str(&format!("Bearer {token}"))?,
     );
 
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let (ws_stream, _) = tokio_tungstenite::connect_async(req).await?;
     let (mut ws_tx, mut ws_rx) = ws_stream.split();
     let _raw_guard = RawModeGuard::enter();

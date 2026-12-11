@@ -220,6 +220,7 @@ pub async fn browser_ensure(
                 "remote_port": reply.remote_port,
                 "browser": reply.browser,
                 "cdp_ready": reply.cdp_ready,
+                "ws_path": (!reply.ws_path.is_empty()).then_some(reply.ws_path),
             })))
         }
         Some(unary_response::Result::Error(err)) => Err(rpc_error_to_api(err)),

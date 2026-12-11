@@ -150,6 +150,7 @@ message BrowserEnsureResponse {
   uint32 remote_port = 2;
   string browser = 3;
   bool cdp_ready = 4;
+  string ws_path = 5;
 }
 
 message ScreenInfoRequest {}

@@ -691,6 +691,7 @@ enum AuditAction {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
     let is_machine_local = matches!(
         cli.command,

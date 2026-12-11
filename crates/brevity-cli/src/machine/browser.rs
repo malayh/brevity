@@ -66,6 +66,17 @@ impl BrowserManager {
                     remote_port: port as u32,
                     browser: name,
                     cdp_ready: true,
+                    ws_path: String::new(),
+                });
+            }
+            if let Some((active_port, ws_path, label)) = discover_devtools_active_port(policy).await
+            {
+                return Ok(BrowserEnsureResponse {
+                    service: "cdp".to_owned(),
+                    remote_port: active_port as u32,
+                    browser: label,
+                    cdp_ready: true,
+                    ws_path,
                 });
             }
             if policy.browser.mode == BrowserMode::Attach {
@@ -81,6 +92,7 @@ impl BrowserManager {
                 remote_port: port as u32,
                 browser: name,
                 cdp_ready: true,
+                ws_path: String::new(),
             });
         }
 
@@ -130,6 +142,7 @@ impl BrowserManager {
                     remote_port: port as u32,
                     browser: name,
                     cdp_ready: true,
+                    ws_path: String::new(),
                 });
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -204,5 +217,76 @@ fn rpc_err(status_code: u32, code: &str, message: String) -> RpcError {
         code: code.to_owned(),
         errno: 0,
         message,
+    }
+}
+
+pub async fn discover_devtools_active_port(
+    policy: &MachinePolicy,
+) -> Option<(u16, String, String)> {
+    let mut candidates: Vec<(PathBuf, &str)> = Vec::new();
+    if let Some(home) = dirs::home_dir() {
+        #[cfg(target_os = "macos")]
+        {
+            let app_sup = home.join("Library").join("Application Support");
+            candidates.push((app_sup.join("BraveSoftware/Brave-Browser"), "brave"));
+            candidates.push((app_sup.join("Google/Chrome"), "chrome"));
+            candidates.push((app_sup.join("Chromium"), "chromium"));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let cfg = dirs::config_dir().unwrap_or_else(|| home.join(".config"));
+            candidates.push((cfg.join("BraveSoftware/Brave-Browser"), "brave"));
+            candidates.push((cfg.join("google-chrome"), "chrome"));
+            candidates.push((cfg.join("chromium"), "chromium"));
+        }
+    }
+    candidates.push((policy.browser.profile_dir.clone(), "chromium"));
+
+    for (dir, label) in candidates {
+        let file = dir.join("DevToolsActivePort");
+        let Ok(raw) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let Some((port, ws_path)) = parse_devtools_active_port(&raw) else {
+            continue;
+        };
+        let addr = format!("127.0.0.1:{port}");
+        if tokio::time::timeout(
+            Duration::from_millis(300),
+            tokio::net::TcpStream::connect(&addr),
+        )
+        .await
+        .is_ok_and(|res| res.is_ok())
+        {
+            return Some((port, ws_path, format!("{label} (DevToolsActivePort)")));
+        }
+    }
+    None
+}
+
+pub fn parse_devtools_active_port(raw: &str) -> Option<(u16, String)> {
+    let mut lines = raw.lines().map(str::trim).filter(|l| !l.is_empty());
+    let port: u16 = lines.next()?.parse().ok()?;
+    let ws_path = lines.next()?.to_owned();
+    if port == 0 || !ws_path.starts_with("/devtools/browser/") {
+        return None;
+    }
+    Some((port, ws_path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_devtools_active_port;
+
+    #[test]
+    fn parses_valid_devtools_active_port() {
+        let parsed = parse_devtools_active_port("9222\n/devtools/browser/abc-123\n");
+        assert_eq!(parsed, Some((9222, "/devtools/browser/abc-123".to_owned())));
+        assert_eq!(
+            parse_devtools_active_port("notaport\n/devtools/browser/x"),
+            None
+        );
+        assert_eq!(parse_devtools_active_port("9222\n/bad/path"), None);
+        assert_eq!(parse_devtools_active_port("0\n/devtools/browser/x"), None);
     }
 }
