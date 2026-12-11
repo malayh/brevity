@@ -23,11 +23,16 @@ use brevity_proto::machine::{
 
 use crate::grpc::build_grpc_endpoint;
 use crate::machine::browser::BrowserManager;
+use crate::machine::clipboard::{handle_clipboard_get, handle_clipboard_set};
 use crate::machine::exec::{
     handle_exec_run, handle_exec_stream, handle_pty_stream, DaemonStreamInput, ExecRuntime,
 };
 use crate::machine::fs_jail::MachineFsDispatcher;
 use crate::machine::net::handle_tunnel_stream;
+use crate::machine::rfb::handle_vnc_stream;
+use crate::machine::screen::{
+    handle_screen_info, handle_screen_input, handle_screen_shot, probe_screen_warnings,
+};
 use crate::machine::sysinfo::{collect_system_info, local_hostname};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -112,6 +117,7 @@ pub fn test_config(config_path: &Path) -> Result<Value> {
             policy.credentials_file.display()
         ));
     }
+    warnings.extend(probe_screen_warnings(&policy));
     Ok(json!({
         "status": "ok",
         "config": config_path.display().to_string(),
@@ -480,6 +486,63 @@ async fn connect_once(
                                             .handle_ensure(&policy_snapshot, stream_id, br_req)
                                             .await
                                     }
+                                    Some(unary_request::Payload::ScreenInfo(_)) => {
+                                        handle_screen_info(&policy_snapshot, stream_id).await
+                                    }
+                                    Some(unary_request::Payload::ScreenShot(shot_req)) => {
+                                        handle_screen_shot(&policy_snapshot, stream_id, shot_req)
+                                            .await
+                                    }
+                                    Some(unary_request::Payload::ScreenInput(in_req)) => {
+                                        handle_screen_input(&policy_snapshot, stream_id, in_req)
+                                            .await
+                                    }
+                                    Some(unary_request::Payload::ClipboardGet(_)) => {
+                                        tokio::task::spawn_blocking(move || {
+                                            handle_clipboard_get(&policy_snapshot, stream_id)
+                                        })
+                                        .await
+                                        .unwrap_or_else(
+                                            |e| UnaryResponse {
+                                                stream_id,
+                                                result: Some(unary_response::Result::Error(
+                                                    RpcError {
+                                                        status_code: 500,
+                                                        code: "clipboard_panic".to_owned(),
+                                                        errno: 0,
+                                                        message: format!(
+                                                            "clipboard task failed: {e}"
+                                                        ),
+                                                    },
+                                                )),
+                                            },
+                                        )
+                                    }
+                                    Some(unary_request::Payload::ClipboardSet(cb_req)) => {
+                                        tokio::task::spawn_blocking(move || {
+                                            handle_clipboard_set(
+                                                &policy_snapshot,
+                                                stream_id,
+                                                cb_req,
+                                            )
+                                        })
+                                        .await
+                                        .unwrap_or_else(
+                                            |e| UnaryResponse {
+                                                stream_id,
+                                                result: Some(unary_response::Result::Error(
+                                                    RpcError {
+                                                        status_code: 500,
+                                                        code: "clipboard_panic".to_owned(),
+                                                        errno: 0,
+                                                        message: format!(
+                                                            "clipboard task failed: {e}"
+                                                        ),
+                                                    },
+                                                )),
+                                            },
+                                        )
+                                    }
                                     Some(unary_request::Payload::FsOp(fs_req)) => {
                                         tokio::task::spawn_blocking(move || {
                                             fs_disp.handle(
@@ -562,6 +625,17 @@ async fn connect_once(
                                             stream_id,
                                             open.initial_window_bytes,
                                             tun,
+                                            in_rx,
+                                            tx_out,
+                                        )
+                                        .await;
+                                    }
+                                    Some(stream_open::Target::Vnc(vnc)) => {
+                                        handle_vnc_stream(
+                                            policy_snapshot,
+                                            stream_id,
+                                            open.initial_window_bytes,
+                                            vnc,
                                             in_rx,
                                             tx_out,
                                         )

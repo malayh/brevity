@@ -583,7 +583,7 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
 
 ---
 
-### Phase 5 — Desktop Screen (VNC/RFB Bridge + Screenshot & Input API) & Clipboard · deps: P1, P4 · IN PROGRESS
+### Phase 5 — Desktop Screen (VNC/RFB Bridge + Screenshot & Input API) & Clipboard · deps: P1, P4 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-cli/Cargo.toml`: add `image` (minimal features `["png", "jpeg"]`) and `flate2` (for RFB Zlib/ZRLE decoding) + `des` (for RFB VNC password challenge).
@@ -608,15 +608,16 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
     - Active `screen` lease by Agent A blocks Agent B's `screen/input` (`409 machine_leased`) while allowing Agent B's `screen/screenshot`.
     - Clipboard `PUT` fails with `403` when `clipboard.allow_write = false`.
 - **Checklist:**
-  - [ ] Embedded RFB 3.8 client (handshake, framebuffer PNG/JPEG + resize, pointer/key events, view-only proxy filter)
-  - [ ] Screen adapter with OS-tool fallback + Clipboard adapter + `brevity machine test` probes
-  - [ ] `brevityd` screen + VNC WS + clipboard endpoints with lease and audit enforcement
-  - [ ] CLI `brevity machine screen` and `brevity machine clipboard` commands
-  - [ ] `p_machines_screen` integration tests passing + full workspace green
+  - [x] Embedded RFB 3.8 client (handshake, framebuffer PNG/JPEG + resize, pointer/key events, view-only proxy filter)
+  - [x] Screen adapter with OS-tool fallback + Clipboard adapter + `brevity machine test` probes
+  - [x] `brevityd` screen + VNC WS + clipboard endpoints with lease and audit enforcement
+  - [x] CLI `brevity machine screen` and `brevity machine clipboard` commands
+  - [x] `p_machines_screen` integration tests passing + full workspace green
+- **Deviation:** `p_machines_screen.rs` lives in `crates/brevity-cli/tests/` so it runs the real daemon, mock RFB 3.8 server, and VNC proxy in-process.
 
 ---
 
-### Phase 6 — Composite `brevity machine attach`, Fleet Example & Docs · deps: P2, P3, P4, P5 · —
+### Phase 6 — Composite `brevity machine attach`, Fleet Example & Docs · deps: P2, P3, P4, P5 · IN PROGRESS
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/attach.rs`:

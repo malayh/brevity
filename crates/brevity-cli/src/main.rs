@@ -16,7 +16,7 @@ use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
-use brevity_cli::machine::{client_exec, client_tunnel, daemon, service};
+use brevity_cli::machine::{client_exec, client_screen, client_tunnel, daemon, service};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -226,6 +226,100 @@ enum MachineAction {
         local_port: u16,
         #[arg(long)]
         headless: Option<bool>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Screen {
+        #[command(subcommand)]
+        action: MachineScreenAction,
+    },
+    Clipboard {
+        #[command(subcommand)]
+        action: MachineClipboardAction,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineScreenAction {
+    Info {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Shot {
+        machine: String,
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+        #[arg(long, default_value = "png")]
+        format: String,
+        #[arg(long, default_value_t = 80)]
+        quality: u32,
+        #[arg(long, default_value_t = 0)]
+        max_width: u32,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Click {
+        machine: String,
+        x: i32,
+        y: i32,
+        #[arg(long, default_value = "left")]
+        button: String,
+        #[arg(long, default_value_t = false)]
+        double: bool,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Type {
+        machine: String,
+        text: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Key {
+        machine: String,
+        #[arg(required = true)]
+        keys: Vec<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Vnc {
+        machine: String,
+        #[arg(long, default_value = "127.0.0.1:5901")]
+        local: String,
+        #[arg(long, default_value_t = false)]
+        view_only: bool,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineClipboardAction {
+    Get {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Set {
+        machine: String,
+        text: Option<String>,
         #[arg(long)]
         tenant: Option<String>,
         #[arg(long, default_value_t = 0)]
@@ -1585,6 +1679,188 @@ async fn main() -> Result<()> {
                 );
                 let _ = tokio::signal::ctrl_c().await;
                 handle.task.abort();
+            }
+            MachineAction::Screen { action } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                match action {
+                    MachineScreenAction::Info {
+                        machine,
+                        tenant,
+                        wait,
+                    } => {
+                        let resp = client_screen::run_screen_info(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineScreenAction::Shot {
+                        machine,
+                        output,
+                        format,
+                        quality,
+                        max_width,
+                        tenant,
+                        wait,
+                    } => {
+                        if let Some(meta) =
+                            client_screen::run_screen_shot(client_screen::ScreenShotCliOpts {
+                                base_url: &url,
+                                token: &tok,
+                                machine: &machine,
+                                tenant: tenant.as_deref(),
+                                wait,
+                                format: &format,
+                                quality,
+                                max_width,
+                                output,
+                            })
+                            .await?
+                        {
+                            println!("{}", serde_json::to_string_pretty(&meta)?);
+                        }
+                    }
+                    MachineScreenAction::Click {
+                        machine,
+                        x,
+                        y,
+                        button,
+                        double,
+                        tenant,
+                        wait,
+                    } => {
+                        let action_name = if double { "double_click" } else { "click" };
+                        let resp = client_screen::run_screen_input(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                            json!({
+                                "action": action_name,
+                                "x": x,
+                                "y": y,
+                                "button": button,
+                            }),
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineScreenAction::Type {
+                        machine,
+                        text,
+                        tenant,
+                        wait,
+                    } => {
+                        let resp = client_screen::run_screen_input(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                            json!({
+                                "action": "type",
+                                "text": text,
+                            }),
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineScreenAction::Key {
+                        machine,
+                        keys,
+                        tenant,
+                        wait,
+                    } => {
+                        let expanded = client_screen::expand_key_args(&keys);
+                        let resp = client_screen::run_screen_input(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                            json!({
+                                "action": "key",
+                                "keys": expanded,
+                            }),
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineScreenAction::Vnc {
+                        machine,
+                        local,
+                        view_only,
+                        tenant,
+                        wait,
+                    } => {
+                        let handle = client_screen::start_vnc_proxy(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                            view_only,
+                            &local,
+                        )
+                        .await?;
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&json!({
+                                "machine": machine,
+                                "local_addr": handle.local_addr,
+                                "view_only": view_only,
+                            }))?
+                        );
+                        let _ = tokio::signal::ctrl_c().await;
+                        handle.task.abort();
+                    }
+                }
+            }
+            MachineAction::Clipboard { action } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                match action {
+                    MachineClipboardAction::Get {
+                        machine,
+                        tenant,
+                        wait,
+                    } => {
+                        let resp = client_screen::run_clipboard_get(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineClipboardAction::Set {
+                        machine,
+                        text,
+                        tenant,
+                        wait,
+                    } => {
+                        let resp = client_screen::run_clipboard_set(
+                            &url,
+                            &tok,
+                            &machine,
+                            tenant.as_deref(),
+                            wait,
+                            text,
+                        )
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                }
             }
         },
     }

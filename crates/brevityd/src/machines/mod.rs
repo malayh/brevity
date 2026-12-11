@@ -6,6 +6,7 @@ pub mod leases;
 pub mod net;
 pub mod reaper;
 pub mod registry;
+pub mod screen;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

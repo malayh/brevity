@@ -1,9 +1,13 @@
 pub mod browser;
 pub mod client_exec;
+pub mod client_screen;
 pub mod client_tunnel;
+pub mod clipboard;
 pub mod daemon;
 pub mod exec;
 pub mod fs_jail;
 pub mod net;
+pub mod rfb;
+pub mod screen;
 pub mod service;
 pub mod sysinfo;

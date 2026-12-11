@@ -304,6 +304,26 @@ pub fn build_router(state: AppState) -> Router {
             post(machines::net::browser_ensure),
         )
         .route(
+            "/v1/machines/{machine}/screen/info",
+            get(machines::screen::screen_info),
+        )
+        .route(
+            "/v1/machines/{machine}/screen/screenshot",
+            get(machines::screen::screen_screenshot),
+        )
+        .route(
+            "/v1/machines/{machine}/screen/input",
+            post(machines::screen::screen_input),
+        )
+        .route(
+            "/v1/machines/{machine}/screen/vnc",
+            get(machines::screen::screen_vnc_ws),
+        )
+        .route(
+            "/v1/machines/{machine}/clipboard",
+            get(machines::screen::clipboard_get).put(machines::screen::clipboard_put),
+        )
+        .route(
             "/v1/machines/{machine}/leases",
             post(machines::http::acquire_machine_lease).get(machines::http::list_machine_leases),
         )
@@ -336,6 +356,10 @@ pub fn build_router(state: AppState) -> Router {
             ])
             .expose_headers([
                 HeaderName::from_static("x-total-count"),
+                HeaderName::from_static("x-screen-width"),
+                HeaderName::from_static("x-screen-height"),
+                HeaderName::from_static("x-image-width"),
+                HeaderName::from_static("x-image-height"),
                 ETAG,
                 CONTENT_DISPOSITION,
                 CONTENT_RANGE,
