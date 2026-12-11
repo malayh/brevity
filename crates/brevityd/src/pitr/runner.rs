@@ -434,22 +434,53 @@ fn write_pgbackrest_conf(
     spool_dir: &Path,
     lock_dir: &Path,
 ) -> Result<(), BrevityError> {
-    let parsed = reqwest::Url::parse(&config.s3_endpoint)
+    let content = render_pgbackrest_conf(config, pgdata, log_dir, spool_dir, lock_dir, |key| {
+        std::env::var(key).ok().filter(|v| !v.is_empty())
+    })?;
+    fs::write(conf_path, content)
+        .map_err(|e| BrevityError::Internal(format!("write pgbackrest.conf failed: {e}")))
+}
+
+fn render_pgbackrest_conf(
+    config: &Config,
+    pgdata: &Path,
+    log_dir: &Path,
+    spool_dir: &Path,
+    lock_dir: &Path,
+    env_lookup: impl Fn(&str) -> Option<String>,
+) -> Result<String, BrevityError> {
+    let endpoint =
+        env_lookup("BREVITY_BACKUP_S3_ENDPOINT").unwrap_or_else(|| config.s3_endpoint.clone());
+    let bucket = env_lookup("BREVITY_BACKUP_S3_BUCKET").unwrap_or_else(|| config.s3_bucket.clone());
+    let region = env_lookup("BREVITY_BACKUP_S3_REGION").unwrap_or_else(|| config.s3_region.clone());
+    let ak =
+        env_lookup("BREVITY_BACKUP_S3_ACCESS_KEY").unwrap_or_else(|| config.s3_access_key.clone());
+    let sk =
+        env_lookup("BREVITY_BACKUP_S3_SECRET_KEY").unwrap_or_else(|| config.s3_secret_key.clone());
+    let raw_path = env_lookup("BREVITY_BACKUP_S3_PATH").unwrap_or_else(|| "/pgbackrest".to_owned());
+    let repo_path = if raw_path.starts_with('/') {
+        raw_path
+    } else {
+        format!("/{raw_path}")
+    };
+    let uri_style = env_lookup("BREVITY_BACKUP_S3_URI_STYLE").unwrap_or_else(|| "path".to_owned());
+
+    let parsed = reqwest::Url::parse(&endpoint)
         .map_err(|e| BrevityError::Internal(format!("invalid s3 endpoint: {e}")))?;
     let scheme = parsed.scheme();
     let host = parsed.host_str().unwrap_or("127.0.0.1");
-    let port = parsed.port().unwrap_or(9000);
+    let port = parsed.port_or_known_default().unwrap_or(9000);
     let verify_tls = if scheme == "https" { "y" } else { "n" };
 
-    let content = format!(
+    Ok(format!(
         "[global]\n\
          repo1-type=s3\n\
-         repo1-path=/pgbackrest\n\
+         repo1-path={repo_path}\n\
          repo1-s3-bucket={bucket}\n\
          repo1-s3-endpoint={scheme}://{host}\n\
          repo1-s3-port={port}\n\
          repo1-s3-region={region}\n\
-         repo1-s3-uri-style=path\n\
+         repo1-s3-uri-style={uri_style}\n\
          repo1-s3-verify-tls={verify_tls}\n\
          repo1-s3-key={ak}\n\
          repo1-s3-key-secret={sk}\n\
@@ -459,18 +490,12 @@ fn write_pgbackrest_conf(
          lock-path={lock}\n\n\
          [{stanza}]\n\
          pg1-path={pgdata}\n",
-        bucket = config.s3_bucket,
-        region = config.s3_region,
-        ak = config.s3_access_key,
-        sk = config.s3_secret_key,
         log = log_dir.display(),
         spool = spool_dir.display(),
         lock = lock_dir.display(),
         stanza = config.pgbackrest_stanza,
         pgdata = pgdata.display(),
-    );
-    fs::write(conf_path, content)
-        .map_err(|e| BrevityError::Internal(format!("write pgbackrest.conf failed: {e}")))
+    ))
 }
 
 fn resolve_pg_bin(config: &Config, name: &str) -> PathBuf {
@@ -544,4 +569,104 @@ async fn run_pg_cmd(bin: &Path, password: &str, args: &[&str]) -> Result<(), Bre
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::control::crypto::MasterKey;
+    use std::collections::HashMap;
+
+    fn sample_config(s3_endpoint: &str) -> Config {
+        Config {
+            bind_addr: "127.0.0.1:8080".to_owned(),
+            pgproxy_bind_addr: "127.0.0.1:5433".to_owned(),
+            s3_gateway_bind_addr: "127.0.0.1:9001".to_owned(),
+            fs_grpc_bind_addr: "127.0.0.1:50051".to_owned(),
+            tls_cert_path: None,
+            tls_key_path: None,
+            database_url: "postgres://brevity:brevity@127.0.0.1:5432/brevity_control".to_owned(),
+            pg_admin_url: "postgres://brevity:brevity@127.0.0.1:5432/postgres".to_owned(),
+            s3_endpoint: s3_endpoint.to_owned(),
+            s3_bucket: "blobs-bucket".to_owned(),
+            s3_access_key: "blob-ak".to_owned(),
+            s3_secret_key: "blob-sk".to_owned(),
+            s3_region: "eu-central-003".to_owned(),
+            fs_root: PathBuf::from("/tmp/fs"),
+            recovery_dir: PathBuf::from("/tmp/rec"),
+            pgbackrest_stanza: "brevity".to_owned(),
+            pgbackrest_bin: "pgbackrest".to_owned(),
+            pg_bin_dir: None,
+            root_key: "root".to_owned(),
+            master_key: MasterKey::from_hex(
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            )
+            .unwrap(),
+            cors_origins: vec![],
+        }
+    }
+
+    #[test]
+    fn pgbackrest_conf_uses_443_for_https_and_supports_backup_overrides() {
+        let cfg = sample_config("https://s3.eu-central-003.example.com");
+        let empty = render_pgbackrest_conf(
+            &cfg,
+            Path::new("/tmp/pgdata"),
+            Path::new("/tmp/log"),
+            Path::new("/tmp/spool"),
+            Path::new("/tmp/lock"),
+            |_| None,
+        )
+        .unwrap();
+        assert!(empty.contains("repo1-s3-endpoint=https://s3.eu-central-003.example.com\n"));
+        assert!(empty.contains("repo1-s3-port=443\n"));
+        assert!(empty.contains("repo1-s3-verify-tls=y\n"));
+        assert!(empty.contains("repo1-s3-bucket=blobs-bucket\n"));
+        assert!(empty.contains("repo1-path=/pgbackrest\n"));
+
+        let overrides: HashMap<&str, &str> = HashMap::from([
+            (
+                "BREVITY_BACKUP_S3_ENDPOINT",
+                "https://s3.us-west-004.example.com",
+            ),
+            ("BREVITY_BACKUP_S3_BUCKET", "backups-bucket"),
+            ("BREVITY_BACKUP_S3_REGION", "us-west-004"),
+            ("BREVITY_BACKUP_S3_ACCESS_KEY", "bak-ak"),
+            ("BREVITY_BACKUP_S3_SECRET_KEY", "bak-sk"),
+            ("BREVITY_BACKUP_S3_PATH", "brevity/pgbackrest"),
+        ]);
+        let overridden = render_pgbackrest_conf(
+            &cfg,
+            Path::new("/tmp/pgdata"),
+            Path::new("/tmp/log"),
+            Path::new("/tmp/spool"),
+            Path::new("/tmp/lock"),
+            |k| overrides.get(k).map(|v| (*v).to_owned()),
+        )
+        .unwrap();
+        assert!(overridden.contains("repo1-path=/brevity/pgbackrest\n"));
+        assert!(overridden.contains("repo1-s3-bucket=backups-bucket\n"));
+        assert!(overridden.contains("repo1-s3-endpoint=https://s3.us-west-004.example.com\n"));
+        assert!(overridden.contains("repo1-s3-port=443\n"));
+        assert!(overridden.contains("repo1-s3-region=us-west-004\n"));
+        assert!(overridden.contains("repo1-s3-key=bak-ak\n"));
+        assert!(overridden.contains("repo1-s3-key-secret=bak-sk\n"));
+    }
+
+    #[test]
+    fn pgbackrest_conf_preserves_http_custom_port() {
+        let cfg = sample_config("http://minio:9000");
+        let rendered = render_pgbackrest_conf(
+            &cfg,
+            Path::new("/tmp/pgdata"),
+            Path::new("/tmp/log"),
+            Path::new("/tmp/spool"),
+            Path::new("/tmp/lock"),
+            |_| None,
+        )
+        .unwrap();
+        assert!(rendered.contains("repo1-s3-endpoint=http://minio\n"));
+        assert!(rendered.contains("repo1-s3-port=9000\n"));
+        assert!(rendered.contains("repo1-s3-verify-tls=n\n"));
+    }
 }

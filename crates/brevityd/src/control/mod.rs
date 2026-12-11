@@ -89,6 +89,8 @@ impl AppState {
             .await
             .map_err(|e| BrevityError::Internal(format!("admin db connect failed: {e}")))?;
 
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
         let http_client = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()

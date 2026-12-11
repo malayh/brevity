@@ -23,6 +23,13 @@ Configure `brevityd` through environment variables.
 | `BREVITY_TLS_CERT` | No | Self-signed ephemeral | PEM certificate path for the PostgreSQL wire proxy |
 | `BREVITY_TLS_KEY` | No | Self-signed ephemeral | PEM private key path for the PostgreSQL wire proxy |
 | `BREVITY_S3_REGION` | No | `us-east-1` | Region name for S3 requests |
+| `BREVITY_BACKUP_S3_ENDPOINT` | No | `BREVITY_S3_ENDPOINT` | Optional S3 endpoint for `pgBackRest` archives and PITR |
+| `BREVITY_BACKUP_S3_BUCKET` | No | `BREVITY_S3_BUCKET` | Optional S3 bucket for `pgBackRest` archives and PITR |
+| `BREVITY_BACKUP_S3_ACCESS_KEY` | No | `BREVITY_S3_ACCESS_KEY` | Optional S3 access key for `pgBackRest` archives and PITR |
+| `BREVITY_BACKUP_S3_SECRET_KEY` | No | `BREVITY_S3_SECRET_KEY` | Optional S3 secret key for `pgBackRest` archives and PITR |
+| `BREVITY_BACKUP_S3_REGION` | No | `BREVITY_S3_REGION` | Optional S3 region for `pgBackRest` archives and PITR |
+| `BREVITY_BACKUP_S3_PATH` | No | `/pgbackrest` | Repository prefix inside the backup S3 bucket |
+| `BREVITY_BACKUP_S3_URI_STYLE` | No | `path` | S3 URI style (`path` or `host`) for `pgBackRest` |
 | `BREVITY_FS_ROOT` | No | `./.local/fs` | Local root directory for tenant filesystems (created mode `0700`) |
 | `BREVITY_RECOVERY_DIR` | No | `./.local/recovery` | Scratch directory for ephemeral PITR PostgreSQL instances (mode `0700`) |
 | `BREVITY_PGBACKREST_STANZA` | No | `brevity` | `pgBackRest` stanza name |
