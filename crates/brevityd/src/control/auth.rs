@@ -114,6 +114,24 @@ impl FromRequestParts<AppState> for Principal {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct OptionalPrincipal(pub Option<Principal>);
+
+impl FromRequestParts<AppState> for OptionalPrincipal {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        if !parts.headers.contains_key(AUTHORIZATION) {
+            return Ok(Self(None));
+        }
+        let principal = Principal::from_request_parts(parts, state).await?;
+        Ok(Self(Some(principal)))
+    }
+}
+
 pub async fn resolve_bearer_token(
     state: &AppState,
     bearer: &str,

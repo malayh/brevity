@@ -3,39 +3,49 @@ use std::time::{Duration, Instant};
 use axum::body::{to_bytes, Body};
 use axum::extract::{Path, Query, State};
 use axum::http::header::{
-    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG,
+    ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, HOST,
     IF_MATCH, LAST_MODIFIED, RANGE,
 };
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use bytes::Bytes;
-use chrono::DateTime;
+use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
+use sqlx::Row;
+use subtle::ConstantTimeEq;
 
 use brevity_core::auth::Capability;
 use brevity_core::error::BrevityError;
+use brevity_core::ids::MachineSlug;
 use brevity_proto::fs::{
     FileAttr, FileKind, HandleRequest, MkdirRequest, OpenRequest, PathRequest, ReadDirRequest,
     ReadRequest, RenameRequest, WriteRequest,
 };
 use brevity_proto::machine::{
-    fs_op_request, fs_op_response, unary_request, unary_response, DeleteRecursiveRequest,
-    FsOpRequest, FsOpResponse,
+    fs_op_request, fs_op_response, unary_request, unary_response, ActorMeta,
+    DeleteRecursiveRequest, FsOpRequest, FsOpResponse,
 };
 
 use crate::control::audit::OwnedAuditEntry;
-use crate::control::auth::Principal;
+use crate::control::auth::{OptionalPrincipal, Principal};
+use crate::control::tenants::resolve_tenant;
 use crate::control::AppState;
 use crate::machines::exec::{build_actor_meta, rpc_error_to_api};
-use crate::machines::http::resolve_machine_access;
+use crate::machines::http::{resolve_machine_access, MachineView};
 use crate::machines::leases::check_lease_conflict;
 use crate::machines::MachineApiError;
+
+type HmacSha256 = Hmac<Sha256>;
 
 const MAX_HTTP_FS_UPLOAD: usize = 64 * 1024 * 1024;
 const FS_RPC_CHUNK: usize = 512 * 1024;
 const FS_RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const DEFAULT_PRESIGN_TTL: i64 = 900;
+const MAX_PRESIGN_TTL: i64 = 3600;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct MachineFsListQuery {
@@ -51,6 +61,23 @@ pub struct MachineFsReadQuery {
     #[serde(default)]
     pub wait: u64,
     pub download: Option<String>,
+    pub method: Option<String>,
+    pub exp: Option<i64>,
+    pub sig: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct MachineFsPresignRequest {
+    pub method: Option<String>,
+    pub ttl_secs: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MachineFsPresignResponse {
+    pub url: String,
+    pub path: String,
+    pub method: String,
+    pub expires_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -139,22 +166,38 @@ pub async fn list_dir(
 
 pub async fn read_file(
     State(state): State<AppState>,
-    principal: Principal,
+    OptionalPrincipal(opt_principal): OptionalPrincipal,
     Path((machine_slug, rel_path)): Path<(String, String)>,
     Query(query): Query<MachineFsReadQuery>,
     headers: HeaderMap,
 ) -> Result<Response, MachineApiError> {
-    let (tenant, machine) = resolve_machine_access(
-        &state,
-        &principal,
-        query.tenant.as_deref(),
-        &machine_slug,
-        Capability::MachineFsRead,
-    )
-    .await?;
-    let session = require_online(&state, &machine, query.wait).await?;
-    let actor = build_actor_meta(tenant.id, &principal);
     let clean_path = rel_path.trim_start_matches('/').to_owned();
+    let (machine, actor) = if let Some(principal) = opt_principal {
+        let (tenant, machine) = resolve_machine_access(
+            &state,
+            &principal,
+            query.tenant.as_deref(),
+            &machine_slug,
+            Capability::MachineFsRead,
+        )
+        .await?;
+        let actor = build_actor_meta(tenant.id, &principal);
+        (machine, actor)
+    } else if query.sig.is_some() {
+        let (tenant, machine) =
+            verify_machine_fs_presign(&state, &query, "GET", &machine_slug, &clean_path).await?;
+        let actor = ActorMeta {
+            tenant_id: tenant.id.to_string(),
+            user_id: String::new(),
+            agent_id: String::new(),
+            token_id: String::new(),
+            capabilities: vec!["machine:fs:read".to_owned()],
+        };
+        (machine, actor)
+    } else {
+        return Err(BrevityError::Unauthorized("missing authorization header".to_owned()).into());
+    };
+    let session = require_online(&state, &machine, query.wait).await?;
 
     let open_reply = call_fs_op(
         &state,
@@ -298,6 +341,173 @@ pub async fn read_file(
         out_headers.insert(CONTENT_LENGTH, hv);
     }
     Ok((status, out_headers, Body::from(Bytes::from(data))).into_response())
+}
+
+pub async fn presign_file(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path((machine_slug, rel_path)): Path<(String, String)>,
+    Query(query): Query<MachineFsWriteQuery>,
+    headers: HeaderMap,
+    Json(req): Json<MachineFsPresignRequest>,
+) -> Result<Json<MachineFsPresignResponse>, MachineApiError> {
+    let clean_path = rel_path.trim_start_matches('/').to_owned();
+    if clean_path.is_empty() {
+        return Err(BrevityError::Validation("file path is required".to_owned()).into());
+    }
+    let method = req.method.as_deref().unwrap_or("GET").to_ascii_uppercase();
+    if method != "GET" {
+        return Err(
+            BrevityError::Validation("machine fs presign supports GET only".to_owned()).into(),
+        );
+    }
+
+    let (tenant, machine) = resolve_machine_access(
+        &state,
+        &principal,
+        query.tenant.as_deref(),
+        &machine_slug,
+        Capability::MachineFsRead,
+    )
+    .await?;
+    let ttl = req
+        .ttl_secs
+        .unwrap_or(DEFAULT_PRESIGN_TTL)
+        .clamp(1, MAX_PRESIGN_TTL);
+    let expires_at = Utc::now() + ChronoDuration::seconds(ttl);
+    let exp = expires_at.timestamp();
+    let sig = compute_machine_fs_presign_sig(
+        &state,
+        &tenant.uid,
+        &machine.slug,
+        &clean_path,
+        &method,
+        exp,
+    )?;
+
+    let path = format!(
+        "/v1/machines/{}/fs/file/{}?tenant={}&method={}&exp={}&sig={}",
+        machine.slug, clean_path, tenant.uid, method, exp, sig
+    );
+    let scheme = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(',').next())
+        .map(str::trim)
+        .filter(|s| matches!(*s, "http" | "https"))
+        .unwrap_or("http");
+    let url = match headers.get(HOST).and_then(|v| v.to_str().ok()) {
+        Some(host) => format!("{scheme}://{host}{path}"),
+        None => path.clone(),
+    };
+
+    Ok(Json(MachineFsPresignResponse {
+        url,
+        path,
+        method,
+        expires_at,
+    }))
+}
+
+async fn verify_machine_fs_presign(
+    state: &AppState,
+    query: &MachineFsReadQuery,
+    expected_method: &str,
+    machine_slug_raw: &str,
+    clean_path: &str,
+) -> Result<(crate::control::tenants::TenantView, MachineView), MachineApiError> {
+    let sig = query
+        .sig
+        .as_deref()
+        .ok_or_else(|| BrevityError::Unauthorized("missing presign signature".to_owned()))?;
+    let exp = query
+        .exp
+        .ok_or_else(|| BrevityError::Unauthorized("missing presign expiry".to_owned()))?;
+    let method = query
+        .method
+        .as_deref()
+        .unwrap_or("GET")
+        .to_ascii_uppercase();
+    if method != expected_method {
+        return Err(BrevityError::Forbidden("presigned URL method mismatch".to_owned()).into());
+    }
+    if exp < Utc::now().timestamp() {
+        return Err(BrevityError::Unauthorized("presigned URL expired".to_owned()).into());
+    }
+    let tenant_ident = query
+        .tenant
+        .as_deref()
+        .ok_or_else(|| BrevityError::Unauthorized("missing presign tenant".to_owned()))?;
+    let tenant = resolve_tenant(&state.control_pool, tenant_ident).await?;
+    let slug = MachineSlug::parse(machine_slug_raw)?;
+    let expected = compute_machine_fs_presign_sig(
+        state,
+        &tenant.uid,
+        slug.as_str(),
+        clean_path,
+        &method,
+        exp,
+    )?;
+    let matched: bool = expected.as_bytes().ct_eq(sig.as_bytes()).into();
+    if !matched {
+        return Err(BrevityError::Unauthorized("invalid presign signature".to_owned()).into());
+    }
+
+    let row = sqlx::query(
+        "SELECT id, tenant_id, slug, app_scopes, tags, ephemeral, ephemeral_grace_secs, status, os, arch, hostname, agent_version, offered_capabilities, fs_roots, services, system_info, last_seen_at, disconnected_at, created_at \
+         FROM machines \
+         WHERE tenant_id = $1 AND slug = $2 AND status != 'revoked'",
+    )
+    .bind(tenant.id)
+    .bind(slug.as_str())
+    .fetch_optional(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("machine lookup failed: {e}")))?
+    .ok_or_else(|| BrevityError::NotFound(format!("machine '{slug}' not found")))?;
+
+    let app_scopes = serde_json::from_value(row.get("app_scopes"))
+        .map_err(|e| BrevityError::Internal(format!("corrupt machine app_scopes: {e}")))?;
+    let machine = MachineView {
+        id: row.get("id"),
+        tenant_id: row.get("tenant_id"),
+        slug: row.get("slug"),
+        app_scopes,
+        tags: row.get("tags"),
+        ephemeral: row.get("ephemeral"),
+        ephemeral_grace_secs: row.get("ephemeral_grace_secs"),
+        status: row.get("status"),
+        os: row.get("os"),
+        arch: row.get("arch"),
+        hostname: row.get("hostname"),
+        agent_version: row.get("agent_version"),
+        offered_capabilities: row.get("offered_capabilities"),
+        fs_roots: row.get("fs_roots"),
+        services: row.get("services"),
+        system_info: row.get("system_info"),
+        last_seen_at: row.get("last_seen_at"),
+        disconnected_at: row.get("disconnected_at"),
+        created_at: row.get("created_at"),
+    };
+    Ok((tenant, machine))
+}
+
+fn compute_machine_fs_presign_sig(
+    state: &AppState,
+    tenant_uid: &str,
+    machine_slug: &str,
+    clean_path: &str,
+    method: &str,
+    exp: i64,
+) -> Result<String, BrevityError> {
+    let key_bytes = state
+        .config
+        .master_key
+        .derive_subkey(b"brevity-machine-fs-presign-v1:");
+    let mut mac = <HmacSha256 as Mac>::new_from_slice(&key_bytes)
+        .map_err(|e| BrevityError::Internal(format!("machine fs presign hmac init: {e}")))?;
+    let payload = format!("{tenant_uid}:{machine_slug}:{clean_path}:{method}:{exp}");
+    mac.update(Sha256::digest(payload.as_bytes()).as_slice());
+    Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
 pub async fn write_file(

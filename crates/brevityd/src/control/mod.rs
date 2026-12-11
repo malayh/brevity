@@ -44,6 +44,7 @@ use crate::fs::grpc::FsHandleManager;
 use crate::fs::http as fs_http;
 use crate::machines;
 use crate::machines::registry::MachineRegistry;
+use crate::machines::ws_ticket::{WsTicket, WS_TICKET_TTL_SECS};
 use crate::pgproxy::ActivePgSessions;
 use crate::pitr;
 use crate::ui;
@@ -64,6 +65,7 @@ pub struct AppState {
     pub fs_handles: FsHandleManager,
     pub pitr_semaphore: Arc<tokio::sync::Semaphore>,
     pub machines: MachineRegistry,
+    pub ws_tickets: Cache<[u8; 32], WsTicket>,
 }
 
 impl AppState {
@@ -111,6 +113,10 @@ impl AppState {
         machines::reaper::reconcile_online_on_startup(&control_pool).await?;
         machines::reaper::spawn_ephemeral_reaper(control_pool.clone(), Duration::from_secs(15));
         let machine_registry = MachineRegistry::new();
+        let ws_tickets = Cache::builder()
+            .max_capacity(4096)
+            .time_to_live(Duration::from_secs(WS_TICKET_TTL_SECS as u64))
+            .build();
 
         Ok(Self {
             config,
@@ -127,6 +133,7 @@ impl AppState {
             fs_handles,
             pitr_semaphore,
             machines: machine_registry,
+            ws_tickets,
         })
     }
 }
@@ -182,6 +189,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/tokens/{id}", delete(tokens::revoke_token_by_id))
         .route("/v1/tenants/{tenant}/audit", get(audit::list_audit))
+        .route("/v1/tenants/{tenant}/catalog", get(ui::tenant_catalog))
         .route("/v1/apps/apply", post(apply::apply_manifest))
         .route("/v1/apps", get(apply::list_apps))
         .route("/v1/apps/{app}", get(apply::get_app))
@@ -273,6 +281,10 @@ pub fn build_router(state: AppState) -> Router {
             post(machines::http::ping_machine),
         )
         .route(
+            "/v1/machines/{machine}/ws-ticket",
+            post(machines::ws_ticket::create_ws_ticket),
+        )
+        .route(
             "/v1/machines/{machine}/exec",
             post(machines::exec::exec_command),
         )
@@ -286,6 +298,10 @@ pub fn build_router(state: AppState) -> Router {
             get(machines::fs_http::read_file)
                 .put(machines::fs_http::write_file)
                 .delete(machines::fs_http::delete_path),
+        )
+        .route(
+            "/v1/machines/{machine}/fs/presign/{*path}",
+            post(machines::fs_http::presign_file),
         )
         .route(
             "/v1/machines/{machine}/fs/mkdir/{*path}",

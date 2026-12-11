@@ -19,13 +19,14 @@ use brevity_proto::machine::{
 };
 
 use crate::control::audit::OwnedAuditEntry;
-use crate::control::auth::Principal;
+use crate::control::auth::{OptionalPrincipal, Principal};
 use crate::control::AppState;
 use crate::machines::exec::{build_actor_meta, rpc_error_to_api};
 use crate::machines::http::resolve_machine_access;
 use crate::machines::leases::check_lease_conflict;
 use crate::machines::net::bridge_binary_ws;
 use crate::machines::registry::MachineStreamEvent;
+use crate::machines::ws_ticket::{resolve_ws_auth, WsTicketKind};
 use crate::machines::MachineApiError;
 
 const SCREEN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -85,6 +86,7 @@ fn default_left() -> String {
 #[derive(Debug, Default, Deserialize)]
 pub struct VncQuery {
     pub tenant: Option<String>,
+    pub ticket: Option<String>,
     #[serde(default)]
     pub wait: u64,
     #[serde(default)]
@@ -262,16 +264,18 @@ pub async fn screen_input(
 
 pub async fn screen_vnc_ws(
     State(state): State<AppState>,
-    principal: Principal,
+    OptionalPrincipal(opt_principal): OptionalPrincipal,
     Path(machine_slug): Path<String>,
     Query(query): Query<VncQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, MachineApiError> {
-    let (tenant, machine) = resolve_machine_access(
+    let (principal, tenant, machine, ticket_view_only) = resolve_ws_auth(
         &state,
-        &principal,
+        opt_principal,
+        query.ticket.as_deref(),
         query.tenant.as_deref(),
         &machine_slug,
+        WsTicketKind::Vnc,
         Capability::MachineScreenRead,
     )
     .await?;
@@ -282,7 +286,7 @@ pub async fn screen_vnc_ws(
         }
         Principal::User { .. } | Principal::RootAdmin { .. } => true,
     };
-    let effective_view_only = query.view_only || !can_control;
+    let effective_view_only = query.view_only || ticket_view_only || !can_control;
 
     if !effective_view_only {
         check_lease_conflict(&state.control_pool, machine.id, &principal, "screen").await?;

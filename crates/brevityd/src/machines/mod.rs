@@ -7,6 +7,7 @@ pub mod net;
 pub mod reaper;
 pub mod registry;
 pub mod screen;
+pub mod ws_ticket;
 
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};

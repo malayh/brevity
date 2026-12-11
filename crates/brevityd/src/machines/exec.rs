@@ -22,11 +22,12 @@ use brevity_proto::machine::{
 };
 
 use crate::control::audit::OwnedAuditEntry;
-use crate::control::auth::Principal;
+use crate::control::auth::{OptionalPrincipal, Principal};
 use crate::control::AppState;
 use crate::machines::http::resolve_machine_access;
 use crate::machines::leases::check_lease_conflict;
 use crate::machines::registry::MachineStreamEvent;
+use crate::machines::ws_ticket::{resolve_ws_auth, WsTicketKind};
 use crate::machines::MachineApiError;
 
 #[derive(Debug, Default, Deserialize)]
@@ -56,6 +57,7 @@ pub struct ExecBody {
 #[derive(Debug, Default, Deserialize)]
 pub struct PtyQuery {
     pub tenant: Option<String>,
+    pub ticket: Option<String>,
     #[serde(default)]
     pub wait: u64,
     #[serde(default = "default_cols")]
@@ -291,16 +293,18 @@ pub async fn exec_command(
 
 pub async fn pty_ws(
     State(state): State<AppState>,
-    principal: Principal,
+    OptionalPrincipal(opt_principal): OptionalPrincipal,
     Path(machine_slug): Path<String>,
     Query(query): Query<PtyQuery>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, MachineApiError> {
-    let (tenant, machine) = resolve_machine_access(
+    let (principal, tenant, machine, _) = resolve_ws_auth(
         &state,
-        &principal,
+        opt_principal,
+        query.ticket.as_deref(),
         query.tenant.as_deref(),
         &machine_slug,
+        WsTicketKind::Pty,
         Capability::MachineExec,
     )
     .await?;

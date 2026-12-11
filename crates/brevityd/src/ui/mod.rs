@@ -1,18 +1,26 @@
+use std::collections::HashMap;
+use std::str::FromStr;
+
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::Row;
+use sqlx::postgres::PgConnectOptions;
+use sqlx::{Connection, PgConnection, Row};
 use uuid::Uuid;
 
+use brevity_core::auth::{has_capability, AppScope, Capability};
 use brevity_core::error::BrevityError;
-use brevity_core::ids::AppSlug;
+use brevity_core::ids::{AppSlug, TenantUid};
 
+use crate::apply::{AppBucketView, AppDirView, AppSummaryView, MigrationRecordView};
 use crate::control::auth::Principal;
 use crate::control::tenants::{check_tenant_access, resolve_tenant, TenantAccess, TenantView};
 use crate::control::{ApiError, AppState};
+use crate::db::catalog::TableSchema;
+use crate::db::roles::{resolve_effective_role, DbAccessLevel};
 
 #[derive(Debug, Deserialize)]
 pub struct ListViewsQuery {
@@ -98,6 +106,204 @@ pub struct SavedQueryRecord {
     pub created_by: Uuid,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TenantCatalogInfo {
+    pub id: Uuid,
+    pub uid: String,
+    pub slug: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TenantCatalogApp {
+    pub app: AppSummaryView,
+    pub buckets: Vec<AppBucketView>,
+    pub dirs: Vec<AppDirView>,
+    pub migrations: Vec<MigrationRecordView>,
+    pub tables: Vec<TableSchema>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct TenantCatalogResponse {
+    pub tenant: TenantCatalogInfo,
+    pub apps: Vec<TenantCatalogApp>,
+}
+
+pub async fn tenant_catalog(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(tenant_ident): Path<String>,
+) -> Result<Json<TenantCatalogResponse>, ApiError> {
+    let tenant = resolve_tenant(&state.control_pool, &tenant_ident).await?;
+    check_tenant_access(&state.control_pool, &principal, &tenant, TenantAccess::Read).await?;
+
+    let rows = sqlx::query(
+        "SELECT id, tenant_id, slug, description, schema_version, created_at, updated_at \
+         FROM apps WHERE tenant_id = $1 ORDER BY slug ASC",
+    )
+    .bind(tenant.id)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list apps failed: {e}")))?;
+
+    let mut apps = Vec::new();
+    for row in rows {
+        let slug_str: String = row.get("slug");
+        if let Principal::Token(ref tok) = principal {
+            let parsed = AppSlug::parse(&slug_str)?;
+            if !tok.app_scopes.allows(&parsed) {
+                continue;
+            }
+        }
+        apps.push(AppSummaryView {
+            id: row.get("id"),
+            tenant_id: row.get("tenant_id"),
+            slug: slug_str,
+            description: row.get("description"),
+            schema_version: row.get("schema_version"),
+            created_at: row.get("created_at"),
+            updated_at: row.get("updated_at"),
+        });
+    }
+
+    if apps.is_empty() {
+        return Ok(Json(TenantCatalogResponse {
+            tenant: TenantCatalogInfo {
+                id: tenant.id,
+                uid: tenant.uid,
+                slug: tenant.slug,
+            },
+            apps: Vec::new(),
+        }));
+    }
+
+    let app_ids: Vec<Uuid> = apps.iter().map(|a| a.id).collect();
+    let bucket_rows = sqlx::query(
+        "SELECT app_id, name, public_read, created_at \
+         FROM app_buckets WHERE app_id = ANY($1) ORDER BY name ASC",
+    )
+    .bind(&app_ids)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list app buckets failed: {e}")))?;
+
+    let mut buckets_by_app: HashMap<Uuid, Vec<AppBucketView>> = HashMap::new();
+    for r in bucket_rows {
+        let app_id: Uuid = r.get("app_id");
+        buckets_by_app
+            .entry(app_id)
+            .or_default()
+            .push(AppBucketView {
+                name: r.get("name"),
+                public_read: r.get("public_read"),
+                created_at: r.get("created_at"),
+            });
+    }
+
+    let dir_rows = sqlx::query(
+        "SELECT app_id, rel_path, created_at \
+         FROM app_dirs WHERE app_id = ANY($1) ORDER BY rel_path ASC",
+    )
+    .bind(&app_ids)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list app dirs failed: {e}")))?;
+
+    let mut dirs_by_app: HashMap<Uuid, Vec<AppDirView>> = HashMap::new();
+    for r in dir_rows {
+        let app_id: Uuid = r.get("app_id");
+        dirs_by_app.entry(app_id).or_default().push(AppDirView {
+            rel_path: r.get("rel_path"),
+            created_at: r.get("created_at"),
+        });
+    }
+
+    let mut admin_opts = PgConnectOptions::from_str(&state.config.pg_admin_url)
+        .map_err(|e| BrevityError::Internal(format!("invalid pg admin url: {e}")))?;
+    admin_opts = admin_opts.database(&tenant.pg_db_name);
+    let mut admin_conn = PgConnection::connect_with(&admin_opts)
+        .await
+        .map_err(|e| BrevityError::Internal(format!("failed to connect to tenant db: {e}")))?;
+
+    let can_read_db = match &principal {
+        Principal::Token(tok) => {
+            has_capability(&tok.capabilities, Capability::DbRead)
+                || has_capability(&tok.capabilities, Capability::DbWrite)
+        }
+        Principal::User { .. } | Principal::RootAdmin { .. } => true,
+    };
+
+    let tenant_uid = TenantUid::parse(&tenant.uid)?;
+    let role_pool = if can_read_db {
+        let scope = match &principal {
+            Principal::Token(tok) => tok.app_scopes.clone(),
+            _ => AppScope::All,
+        };
+        let effective =
+            resolve_effective_role(&state, tenant.id, &tenant_uid, &scope, DbAccessLevel::Read)
+                .await?;
+        Some(
+            state
+                .role_pools
+                .get_or_connect(&state.config.pg_admin_url, tenant_uid.as_str(), &effective)
+                .await?,
+        )
+    } else {
+        None
+    };
+
+    let mut out_apps = Vec::with_capacity(apps.len());
+    for app in apps {
+        let app_slug = AppSlug::parse(&app.slug)?;
+        let mig_sql = format!(
+            r#"SELECT id, ordinal, checksum, applied_by, applied_at FROM "{}"._brevity_migrations ORDER BY ordinal ASC"#,
+            app_slug.as_str()
+        );
+        let mig_rows = sqlx::query(&mig_sql)
+            .fetch_all(&mut admin_conn)
+            .await
+            .map_err(|e| BrevityError::Internal(format!("failed to load migrations: {e}")))?;
+        let migrations = mig_rows
+            .into_iter()
+            .map(|r| MigrationRecordView {
+                id: r.get("id"),
+                ordinal: r.get("ordinal"),
+                checksum: r.get("checksum"),
+                applied_by: r.get("applied_by"),
+                applied_at: r.get("applied_at"),
+            })
+            .collect();
+
+        let tables = if let Some(ref pool) = role_pool {
+            state
+                .catalog_cache
+                .get_or_introspect(pool, &tenant_uid, &app_slug, app.schema_version)
+                .await?
+                .tables
+        } else {
+            Vec::new()
+        };
+
+        let buckets = buckets_by_app.remove(&app.id).unwrap_or_default();
+        let dirs = dirs_by_app.remove(&app.id).unwrap_or_default();
+        out_apps.push(TenantCatalogApp {
+            app,
+            buckets,
+            dirs,
+            migrations,
+            tables,
+        });
+    }
+
+    Ok(Json(TenantCatalogResponse {
+        tenant: TenantCatalogInfo {
+            id: tenant.id,
+            uid: tenant.uid,
+            slug: tenant.slug,
+        },
+        apps: out_apps,
+    }))
 }
 
 pub async fn list_views(
