@@ -1,4 +1,10 @@
-# Brevity
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/public/assets/brevity-logo-on-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="web/public/assets/brevity-logo-on-light.svg">
+    <img alt="Brevity" src="web/public/assets/brevity-logo-on-dark.svg" height="36">
+  </picture>
+</h1>
 
 Brevity is a multi-tenant, multi-user, multi-agent System of Records.
 

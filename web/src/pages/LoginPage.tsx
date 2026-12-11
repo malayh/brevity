@@ -27,7 +27,7 @@ export function LoginPage() {
       <div className="relative grid min-h-screen place-items-center bg-canvas px-4 py-6">
         <ThemeSwitch theme={theme} setTheme={setTheme} />
         <Card className="flex w-full max-w-[400px] flex-col gap-[18px] p-[26px] brv-overlay-shadow">
-          <Logo theme={theme} />
+          <Logo />
           <div>
             <h1 className="text-base font-semibold tracking-tight">No tenant access</h1>
             <p className="mt-1 text-fg-secondary">
@@ -71,7 +71,7 @@ export function LoginPage() {
     <div className="relative grid min-h-screen place-items-center bg-canvas px-4 py-6">
       <ThemeSwitch theme={theme} setTheme={setTheme} />
       <Card className="flex w-full max-w-[400px] flex-col gap-[18px] p-[26px] brv-overlay-shadow">
-        <Logo theme={theme} />
+        <Logo />
         <div>
           <h1 className="text-base font-semibold tracking-tight">Sign in to your tenant</h1>
           <p className="mt-1 text-fg-secondary">
@@ -128,14 +128,8 @@ export function LoginPage() {
   );
 }
 
-function Logo({ theme }: { theme: "dark" | "light" }) {
-  return (
-    <img
-      src={theme === "light" ? "/assets/brevity-logo-on-light.svg" : "/assets/brevity-logo-on-dark.svg"}
-      alt="Brevity"
-      className="h-[26px] w-fit"
-    />
-  );
+function Logo() {
+  return <img src="/assets/brevity-icon.svg" alt="Brevity" className="h-9 w-9" />;
 }
 
 function ThemeSwitch({

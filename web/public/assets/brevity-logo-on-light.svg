@@ -1,7 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 124 28" fill="none">
-  <rect width="28" height="28" rx="7" fill="#0f766e"/>
-  <path d="M7 9.5L14 6L21 9.5L14 13L7 9.5Z" fill="#f0fdfa"/>
-  <path d="M7 14L14 17.5L21 14" stroke="#f0fdfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.85"/>
-  <path d="M7 18.5L14 22L21 18.5" stroke="#f0fdfa" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.55"/>
-  <text x="37" y="19.5" fill="#18181b" font-family="Geist, ui-sans-serif, system-ui, sans-serif" font-size="16" font-weight="600" letter-spacing="-0.03em">brevity</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 184 52" fill="none">
+  <circle cx="7.5" cy="43.5" r="4.5" fill="#0d9488"/>
+  <line x1="19" y1="5.5" x2="19" y2="45.6" stroke="#14191b" stroke-width="4.8" stroke-linecap="round"/>
+  <path d="M27 21.6H32A12 12 0 1 1 32 45.6H27" stroke="#14191b" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="59" y="39" fill="#14191b" font-family="Geist, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="33" font-weight="600" letter-spacing="-0.03em">brevity</text>
 </svg>

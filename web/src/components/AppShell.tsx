@@ -79,11 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="flex flex-col gap-2 border-b border-line-subtle p-3">
         <div className="flex items-center justify-between gap-2">
           <Link to={tenant && app ? `/${tenant}/${app}` : "/"} className="inline-flex items-center">
-            <img
-              src={theme === "light" ? "/assets/brevity-logo-on-light.svg" : "/assets/brevity-logo-on-dark.svg"}
-              alt="Brevity"
-              className="h-6"
-            />
+            <img src="/assets/brevity-icon.svg" alt="Brevity" className="h-7 w-7" />
           </Link>
         </div>
 
