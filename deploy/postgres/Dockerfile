@@ -8,6 +8,7 @@ RUN apt-get update \
 
 COPY pgbackrest.conf /etc/pgbackrest/pgbackrest.conf
 COPY start.sh /usr/local/bin/brevity-pg-start.sh
+COPY init.sql /docker-entrypoint-initdb.d/init.sql
 RUN chown postgres:postgres /etc/pgbackrest/pgbackrest.conf \
     && chmod 640 /etc/pgbackrest/pgbackrest.conf \
     && chmod 755 /usr/local/bin/brevity-pg-start.sh

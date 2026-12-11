@@ -27,6 +27,7 @@ tonic.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fuse3.workspace = true
+rustls.workspace = true
 
 [dev-dependencies]
 axum.workspace = true

@@ -763,6 +763,7 @@ dependencies = [
  "futures-util",
  "libc",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "tokio",
@@ -3658,13 +3659,17 @@ dependencies = [
  "percent-encoding",
  "pin-project",
  "prost",
+ "rustls-native-certs",
+ "rustls-pemfile",
  "socket2 0.5.10",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
  "tower 0.4.13",
  "tower-layer",
  "tower-service",
  "tracing",
+ "webpki-roots 0.26.11",
 ]
 
 [[package]]
