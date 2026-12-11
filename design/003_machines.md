@@ -617,7 +617,7 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
 
 ---
 
-### Phase 6 — Composite `brevity machine attach`, Fleet Example & Docs · deps: P2, P3, P4, P5 · IN PROGRESS
+### Phase 6 — Composite `brevity machine attach`, Fleet Example & Docs · deps: P2, P3, P4, P5 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/attach.rs`:
@@ -633,10 +633,11 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
   - `docker compose --profile demo run --rm --build agent` passes with machine checks included (`ALL DEMO CHECKS PASSED`).
   - Docs reviewed for ASD-STE100 clarity and accurate commands/URLs.
 - **Checklist:**
-  - [ ] `brevity machine attach` orchestrator with lease renewal and clean teardown
-  - [ ] `example/machine/` demo worker + extended `example/agent/run_demo.sh`
-  - [ ] `docs/machines.md` + updates to `README.md`, `docs/cli-reference.md`, `docs/api-reference.md`
-  - [ ] Full workspace tests and Docker Compose demo checks passing
+  - [x] `brevity machine attach` orchestrator with lease renewal and clean teardown
+  - [x] `example/machine/` demo worker + extended `example/agent/run_demo.sh`
+  - [x] `docs/machines.md` + updates to `README.md`, `docs/cli-and-mount.md`, `docs/api-reference.md`
+  - [x] Full workspace tests and Docker Compose demo checks passing
+- **Deviation:** `p_machines_attach.rs` lives in `crates/brevity-cli/tests/`, and CLI command docs were added to the existing `docs/cli-and-mount.md` file rather than creating a duplicate `docs/cli-reference.md`.
 
 ---
 

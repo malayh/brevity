@@ -16,7 +16,7 @@ use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
-use brevity_cli::machine::{client_exec, client_screen, client_tunnel, daemon, service};
+use brevity_cli::machine::{attach, client_exec, client_screen, client_tunnel, daemon, service};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -238,6 +238,29 @@ enum MachineAction {
     Clipboard {
         #[command(subcommand)]
         action: MachineClipboardAction,
+    },
+    Attach {
+        machine: String,
+        #[arg(long)]
+        mount: Option<PathBuf>,
+        #[arg(long, value_delimiter = ',', default_value = "all")]
+        services: Vec<String>,
+        #[arg(long)]
+        lease: Option<i64>,
+        #[arg(long, default_value = "all")]
+        lease_surface: String,
+        #[arg(long)]
+        manifest_out: Option<PathBuf>,
+        #[arg(
+            long,
+            env = "BREVITY_GRPC_URL",
+            default_value = "http://127.0.0.1:50051"
+        )]
+        grpc_url: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
     },
 }
 
@@ -1861,6 +1884,50 @@ async fn main() -> Result<()> {
                         println!("{}", serde_json::to_string_pretty(&resp)?);
                     }
                 }
+            }
+            MachineAction::Attach {
+                machine,
+                mount,
+                services,
+                lease,
+                lease_surface,
+                manifest_out,
+                grpc_url,
+                tenant,
+                wait,
+            } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let session = attach::AttachSession::attach(attach::AttachOpts {
+                    base_url: url,
+                    grpc_url,
+                    token: tok,
+                    machine,
+                    tenant,
+                    wait,
+                    mount,
+                    services,
+                    lease_secs: lease,
+                    lease_surface,
+                    manifest_out,
+                })
+                .await?;
+                println!("{}", serde_json::to_string_pretty(&session.manifest)?);
+                #[cfg(unix)]
+                {
+                    let mut sigterm =
+                        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+                    tokio::select! {
+                        _ = tokio::signal::ctrl_c() => {}
+                        _ = sigterm.recv() => {}
+                    }
+                }
+                #[cfg(not(unix))]
+                {
+                    let _ = tokio::signal::ctrl_c().await;
+                }
+                session.shutdown().await;
             }
         },
     }

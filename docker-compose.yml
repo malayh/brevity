@@ -108,6 +108,19 @@ services:
       timeout: 5s
       retries: 10
 
+  demo-machine:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: example/machine/Dockerfile
+    depends_on:
+      brevityd:
+        condition: service_healthy
+    environment:
+      DEMO_JOIN_TOKEN_FILE: /demo-shared/join.token
+    volumes:
+      - brevity_demo_shared:/demo-shared
+
   agent:
     profiles: ["demo"]
     build:
@@ -118,6 +131,8 @@ services:
         condition: service_healthy
       ui:
         condition: service_healthy
+      demo-machine:
+        condition: service_started
     environment:
       BREVITY_URL: http://brevityd:8080
       BREVITY_UI_URL: http://ui:6623
@@ -128,6 +143,9 @@ services:
       BREVITY_ROOT_KEY: ${BREVITY_ROOT_KEY:-dev-root-key-change-me}
       DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-demo@acme.dev}
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-demo12345}
+      DEMO_JOIN_TOKEN_FILE: /demo-shared/join.token
+    volumes:
+      - brevity_demo_shared:/demo-shared
     devices:
       - /dev/fuse:/dev/fuse
     cap_add:
@@ -140,3 +158,4 @@ volumes:
   brevity_minio:
   brevity_fs:
   brevity_recovery:
+  brevity_demo_shared:

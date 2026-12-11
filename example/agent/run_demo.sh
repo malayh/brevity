@@ -10,10 +10,16 @@ BREVITY_PG_PORT="${BREVITY_PG_PORT:-5433}"
 BREVITY_ROOT_KEY="${BREVITY_ROOT_KEY:-dev-root-key-change-me}"
 DEMO_USER_EMAIL="${DEMO_USER_EMAIL:-demo@acme.dev}"
 DEMO_USER_PASSWORD="${DEMO_USER_PASSWORD:-demo12345}"
+DEMO_JOIN_TOKEN_FILE="${DEMO_JOIN_TOKEN_FILE:-/demo-shared/join.token}"
 CFG_FILE="$(mktemp)"
 MOUNT_PID=""
+TUNNEL_PID=""
 
 cleanup() {
+  if [ -n "$TUNNEL_PID" ]; then
+    kill "$TUNNEL_PID" 2>/dev/null || true
+    wait "$TUNNEL_PID" 2>/dev/null || true
+  fi
   if [ -n "$MOUNT_PID" ]; then
     kill "$MOUNT_PID" 2>/dev/null || true
     wait "$MOUNT_PID" 2>/dev/null || true
@@ -22,7 +28,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "[1/9] Checking brevityd and UI health"
+echo "[1/10] Checking brevityd and UI health"
 for _ in $(seq 1 60); do
   if curl -sf "${BREVITY_URL}/healthz" | jq -e '.db=="ok" and .s3=="ok" and .fs=="ok"' >/dev/null 2>&1; then
     break
@@ -32,7 +38,7 @@ done
 curl -sf "${BREVITY_URL}/healthz" | jq .
 curl -sf "${BREVITY_UI_URL}/healthz" | jq .
 
-echo "[2/9] Creating tenant, demo UI user, and capability token"
+echo "[2/10] Creating tenant, demo UI user, and capability token"
 brevity --config "$CFG_FILE" login --url "$BREVITY_URL" --root-key "$BREVITY_ROOT_KEY" >/dev/null
 TENANT_SLUG="demo-$(date +%s)"
 brevity --config "$CFG_FILE" tenant create "$TENANT_SLUG" | jq '{slug, uid, pg_db_name}'
@@ -52,7 +58,8 @@ TOKEN_JSON="$(brevity --config "$CFG_FILE" token create \
   --tenant "$TENANT_SLUG" \
   --agent demo-agent \
   --apps '*' \
-  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write)"
+  --machines '*' \
+  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write,machine:read,machine:exec,machine:fs:read,machine:fs:write,machine:tunnel,machine:lease)"
 
 AGENT_TOKEN="$(echo "$TOKEN_JSON" | jq -r '.token')"
 S3_AK="$(echo "$TOKEN_JSON" | jq -r '.s3_access_key')"
@@ -60,11 +67,11 @@ S3_SK="$(echo "$TOKEN_JSON" | jq -r '.s3_secret_key')"
 export BREVITY_URL
 export BREVITY_TOKEN="$AGENT_TOKEN"
 
-echo "[3/9] Applying /example/crm.brevity"
+echo "[3/10] Applying /example/crm.brevity"
 brevity apply /example/crm.brevity | jq '{app, schema_version, applied_migrations, buckets, dirs}'
 brevity status crm | jq '{app: .app.slug, schema_version: .app.schema_version, migrations: (.migrations | length)}'
 
-echo "[4/9] Testing DB via Auto-CRUD REST, raw SQL, and TLS PG wire proxy"
+echo "[4/10] Testing DB via Auto-CRUD REST, raw SQL, and TLS PG wire proxy"
 CONTACT_JSON="$(curl -sf -X POST "${BREVITY_URL}/v1/apps/crm/db/tables/contacts" \
   -H "Authorization: Bearer ${AGENT_TOKEN}" \
   -H "Content-Type: application/json" \
@@ -83,7 +90,7 @@ PG_COUNT="$(psql "$PG_URL" -Atc "SELECT COUNT(*) FROM contacts;")"
 test "$PG_COUNT" = "1"
 echo "TLS PG wire proxy query verified (contacts=$PG_COUNT)"
 
-echo "[5/9] Testing Blob storage via HTTP API, presign, and S3 SigV4 gateway"
+echo "[5/10] Testing Blob storage via HTTP API, presign, and S3 SigV4 gateway"
 TMP_BLOB="$(mktemp)"
 echo "hello from agent container" > "$TMP_BLOB"
 brevity blob put crm attachments notes/welcome.txt "$TMP_BLOB" --content-type text/plain | jq .
@@ -112,7 +119,7 @@ assert body == b"boto3-ok", f"unexpected body: {body}"
 print("boto3 S3 SigV4 verified:", buckets)
 PY
 
-echo "[6/9] Testing Filesystem via HTTP fallback and FUSE mount"
+echo "[6/10] Testing Filesystem via HTTP fallback and FUSE mount"
 TMP_FS="$(mktemp)"
 echo "via-http-fs" > "$TMP_FS"
 brevity fs mkdir crm imports/batch1 >/dev/null
@@ -149,7 +156,7 @@ else
   echo "/dev/fuse unavailable; verified HTTP FS fallback"
 fi
 
-echo "[7/9] Testing Point-in-Time Recovery (PITR)"
+echo "[7/10] Testing Point-in-Time Recovery (PITR)"
 sleep 2
 PITR_TARGET="$(psql "$PG_URL" -Atc "SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"');")"
 sleep 2
@@ -188,7 +195,7 @@ AFTER_PITR="$(curl -sf "${BREVITY_URL}/v1/apps/crm/db/tables/contacts" \
 test "$AFTER_PITR" = "1"
 echo "PITR restore + promote verified (contacts=$AFTER_PITR)"
 
-echo "[8/9] Seeding rich UI workspace (deals, files, blobs, Kanban view, saved SQL query)"
+echo "[8/10] Seeding rich UI workspace (deals, files, blobs, Kanban view, saved SQL query)"
 BOB_ID="$(curl -sf -X POST "${BREVITY_URL}/v1/apps/crm/db/tables/contacts" \
   -H "Authorization: Bearer ${AGENT_TOKEN}" \
   -H "Content-Type: application/json" \
@@ -238,7 +245,56 @@ curl -sf -X POST "${BREVITY_URL}/v1/ui/queries?tenant=${TENANT_SLUG}" \
   -H "Content-Type: application/json" \
   -d '{"app_slug":"crm","name":"Pipeline by stage","sql":"SELECT stage, COUNT(*) AS deals, SUM(amount_usd) AS total_usd FROM deals GROUP BY stage ORDER BY total_usd DESC;","params":[],"visibility":"shared"}' >/dev/null
 
-echo "[9/9] Checking audit trail"
+echo "[9/10] Testing Brevity Machines (join, exec, remote FS, service tunnel)"
+JOIN_TOKEN="$(BREVITY_TOKEN="$USER_JWT" brevity machine token create \
+  --tenant "$TENANT_SLUG" \
+  --name demo-machine-pool \
+  --ephemeral-only \
+  --max-uses 5 | jq -r '.token')"
+mkdir -p "$(dirname "$DEMO_JOIN_TOKEN_FILE")"
+printf '%s\n' "$JOIN_TOKEN" > "$DEMO_JOIN_TOKEN_FILE"
+
+MACHINE_READY="0"
+for _ in $(seq 1 30); do
+  if brevity machine ls | jq -e '.[] | select(.slug == "demo-machine" and .status == "online")' >/dev/null 2>&1; then
+    MACHINE_READY="1"
+    break
+  fi
+  sleep 1
+done
+test "$MACHINE_READY" = "1"
+brevity machine ping demo-machine | jq '{machine, status, latency_ms}'
+
+EXEC_OS="$(brevity machine exec demo-machine -- uname -s | tr -d '\r\n')"
+test "$EXEC_OS" = "Linux"
+echo "Machine exec verified (uname=$EXEC_OS)"
+
+TMP_MFS="$(mktemp)"
+echo "hello-remote-machine-fs" > "$TMP_MFS"
+brevity machine fs put demo-machine tmp/demo_machine_probe.txt "$TMP_MFS" >/dev/null
+rm -f "$TMP_MFS"
+test "$(brevity machine fs cat demo-machine tmp/demo_machine_probe.txt)" = "hello-remote-machine-fs"
+test "$(brevity machine exec demo-machine -- cat /tmp/demo_machine_probe.txt)" = "hello-remote-machine-fs"
+brevity machine fs rm demo-machine tmp/demo_machine_probe.txt >/dev/null
+echo "Machine remote FS verified"
+
+brevity machine tunnel demo-machine --service demo-http --local 127.0.0.1:19999 >/tmp/demo_tunnel.json &
+TUNNEL_PID=$!
+TUNNEL_OK="0"
+for _ in $(seq 1 20); do
+  if curl -sf http://127.0.0.1:19999/ | jq -e '.service == "demo-machine-http" and .status == "ok"' >/dev/null 2>&1; then
+    TUNNEL_OK="1"
+    break
+  fi
+  sleep 0.5
+done
+test "$TUNNEL_OK" = "1"
+kill "$TUNNEL_PID" 2>/dev/null || true
+wait "$TUNNEL_PID" 2>/dev/null || true
+TUNNEL_PID=""
+echo "Machine service tunnel verified (demo-http)"
+
+echo "[10/10] Checking audit trail"
 env -u BREVITY_TOKEN brevity --config "$CFG_FILE" audit tail --tenant "$TENANT_SLUG" --limit 5 | jq 'length'
 echo "ALL DEMO CHECKS PASSED"
 echo "Tenant UI: http://127.0.0.1:6623"

@@ -34,6 +34,7 @@ brevity token create \
   --agent crm-bot \
   --name crm-demo \
   --apps crm \
+  --machines inherit_apps \
   --caps db:migrate,db:read,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write \
   --expires-in-hours 24
 
@@ -115,6 +116,14 @@ brevity --token "$BREVITY_TOKEN" mount /workspace \
 
 The mount root exposes one subdirectory per authorized app (for example `/workspace/crm`). When you mount a single app, the app's files appear directly at `/workspace/crm`.
 
+Mount a connected machine filesystem on Linux:
+
+```bash
+brevity --token "$BREVITY_TOKEN" mount /workspace/laptop \
+  --machine my-laptop \
+  --grpc-url http://127.0.0.1:50051
+```
+
 Press `Ctrl+C` or run `fusermount3 -u <mountpoint>` to unmount cleanly.
 
 ### Container Deployment Patterns for FUSE
@@ -150,3 +159,51 @@ brevity recovery cleanup --tenant acme <job-id>
 ```
 
 Omit `--app` on `recovery start` to stage a full tenant database recovery instead of a single app schema.
+
+## Machine Commands
+
+See [Machines Guide](machines.md) for full `machine.toml` syntax, background services, browser CDP, VNC screen, and Caddy details.
+
+```bash
+brevity machine token create --tenant acme --name laptop --max-uses 1
+brevity machine token ls --tenant acme
+brevity machine token revoke --tenant acme <id>
+
+brevity machine init --name my-laptop --preset none
+brevity machine test
+brevity machine join --join-token brv_join_...
+brevity machine daemon
+brevity machine reload
+brevity machine service install
+brevity machine service uninstall
+
+brevity machine ls --status online
+brevity machine inspect my-laptop
+brevity machine ping my-laptop --wait 10
+brevity machine revoke my-laptop
+
+brevity machine exec my-laptop -- uname -a
+brevity machine shell my-laptop
+brevity machine fs ls my-laptop
+brevity machine fs cat my-laptop code/README.md
+brevity machine fs put my-laptop code/out.txt ./out.txt
+brevity machine fs mkdir my-laptop code/tmp
+brevity machine fs rm my-laptop code/out.txt
+
+brevity machine tunnel my-laptop --service ollama --local 127.0.0.1:11434
+brevity machine browser my-laptop --local-port 9222
+brevity machine screen info my-laptop
+brevity machine screen shot my-laptop --format png --max-width 1280 -o shot.png
+brevity machine screen click my-laptop 640 360
+brevity machine screen type my-laptop "hello"
+brevity machine screen key my-laptop ctrl+l
+brevity machine screen vnc my-laptop --local 127.0.0.1:5901 --view-only
+brevity machine clipboard get my-laptop
+brevity machine clipboard set my-laptop "hello"
+
+brevity machine lease acquire my-laptop --surface screen --ttl 300
+brevity machine lease ls my-laptop
+brevity machine lease release my-laptop --surface screen
+
+brevity machine attach my-laptop --mount /mnt/laptop --services all --lease 300 --manifest-out /tmp/laptop.json
+```

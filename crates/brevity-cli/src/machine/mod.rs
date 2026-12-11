@@ -1,3 +1,4 @@
+pub mod attach;
 pub mod browser;
 pub mod client_exec;
 pub mod client_screen;

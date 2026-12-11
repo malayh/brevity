@@ -4,10 +4,10 @@ Brevity exposes four network listeners from `brevityd`.
 
 | Listener | Default address | Protocol | Purpose |
 | --- | --- | --- | --- |
-| Control and data HTTP | `:8080` | HTTP/1.1 | Auth, tenants, apps, REST CRUD, raw SQL, HTTP Blob, HTTP FS, PITR |
+| Control and data HTTP | `:8080` | HTTP/1.1 + WS | Auth, tenants, apps, REST CRUD, raw SQL, HTTP Blob, HTTP FS, Machines HTTP/WS, PITR |
 | PostgreSQL wire proxy | `:5433` | PostgreSQL TLS | Native `psql` and SQL driver access |
 | S3 SigV4 gateway | `:9001` | S3 HTTP | Native AWS SDK and `boto3` blob access |
-| Filesystem gRPC | `:50051` | gRPC | `brevity mount` Linux FUSE client |
+| Filesystem and machine gRPC | `:50051` | gRPC | `brevity mount` Linux FUSE client and `brevity machine daemon` reverse tunnel |
 
 All authenticated HTTP requests send `Authorization: Bearer <token>`. User sessions and root keys pass `?tenant=<slug-or-id>` on tenant-scoped endpoints when the path does not contain `{tenant}`. Agent tokens bind to one tenant automatically.
 
@@ -183,3 +183,39 @@ All recovery endpoints require tenant owner or root key access.
 | `GET /v1/tenants/{tenant}/recovery/{job_id}` | Returns job status (`pending`, `restoring`, `ready`, `promoted`, `failed`, `cleaned`) and `staging_name` |
 | `POST /v1/tenants/{tenant}/recovery/{job_id}/promote` | Atomically swaps the staging schema or database into production |
 | `DELETE /v1/tenants/{tenant}/recovery/{job_id}` | Drops the staging schema or database and removes temporary recovery files |
+
+## Machines API
+
+All machine runtime endpoints require a caller authorized for the machine's tenant and `machine_scopes`. Offline machines return `503 Service Unavailable` with `code: "machine_offline"` and `last_seen_at`. Pass `?wait=<0..30>` to wait for reconnect. Lease conflicts return `409 Conflict` with `code: "machine_leased"`.
+
+| Method and path | Auth or capability | Description |
+| --- | --- | --- |
+| `POST /v1/tenants/{tenant}/machine-tokens` | Owner, member, or root key | Mints a join token (`brv_join_...`) |
+| `GET /v1/tenants/{tenant}/machine-tokens` | Tenant member or root key | Lists join tokens |
+| `DELETE /v1/tenants/{tenant}/machine-tokens/{id}` | Owner, member, or root key | Revokes a join token |
+| `POST /v1/machines/enroll` | `Bearer brv_join_...` | Enrolls a machine and returns `brv_mach_...` |
+| `GET /v1/machines` | `machine:read` | Lists machines. Query: `status`, `tag`, `app`, `service` |
+| `GET /v1/machines/{machine}` | `machine:read` | Returns machine metadata, roots, services, and active leases |
+| `POST /v1/machines/{machine}/ping` | `machine:read` | Sends a live heartbeat round-trip. Query: `wait` |
+| `DELETE /v1/machines/{machine}` | Owner, member, or root key | Revokes the machine credential and closes its active tunnel |
+| `POST /v1/machines/{machine}/leases` | `machine:lease` | Acquires or renews a lease on `all`, `screen`, `browser`, `exec`, or `fs` |
+| `GET /v1/machines/{machine}/leases` | `machine:read` | Lists active leases on the machine |
+| `DELETE /v1/machines/{machine}/leases/{surface}` | Holder or owner (`force=true`) | Releases an active lease |
+| `POST /v1/machines/{machine}/exec` | `machine:exec` | Runs a command. Add `?stream=true` for NDJSON stdout and stderr streaming |
+| `GET /v1/machines/{machine}/pty` | `machine:exec` (WebSocket) | Opens an interactive PTY session |
+| `GET /v1/machines/{machine}/fs/list` | `machine:fs:read` | Lists a machine root or subdirectory |
+| `GET /v1/machines/{machine}/fs/file/{*path}` | `machine:fs:read` | Reads a machine file. Supports `Range` and `ETag` |
+| `PUT /v1/machines/{machine}/fs/file/{*path}` | `machine:fs:write` | Writes a machine file. Supports `If-Match` (`412` on mismatch) |
+| `DELETE /v1/machines/{machine}/fs/file/{*path}` | `machine:fs:write` | Deletes a machine file or directory (`?recursive=true`) |
+| `POST /v1/machines/{machine}/fs/mkdir/{*path}` | `machine:fs:write` | Creates a directory on the machine |
+| `POST /v1/machines/{machine}/fs/rename` | `machine:fs:write` | Renames a path on the machine |
+| `GET /v1/machines/{machine}/tunnel` | `machine:tunnel` (WebSocket) | Opens a binary TCP or Unix socket tunnel (`?service=<name>` or `?target=<addr>`) |
+| `POST /v1/machines/{machine}/browser/ensure` | `machine:tunnel` | Attaches to or launches Chrome, Brave, or Chromium with CDP enabled |
+| `GET /v1/machines/{machine}/screen/info` | `machine:screen:read` | Returns display width, height, backend, and control status |
+| `GET /v1/machines/{machine}/screen/screenshot` | `machine:screen:read` | Returns a PNG or JPEG screenshot with `X-Screen-*` and `X-Image-*` headers |
+| `POST /v1/machines/{machine}/screen/input` | `machine:screen:control` | Dispatches pointer or keyboard input |
+| `GET /v1/machines/{machine}/screen/vnc` | `machine:screen:read` (WebSocket) | Streams raw RFB 3.8 frames. Enforces view-only filtering without `machine:screen:control` |
+| `GET /v1/machines/{machine}/clipboard` | `machine:clipboard` | Reads UTF-8 clipboard text |
+| `PUT /v1/machines/{machine}/clipboard` | `machine:clipboard` | Writes UTF-8 clipboard text (up to `1 MiB`) |
+
+The gRPC server on `:50051` serves `MachineService::Session` for outbound machine daemons (authenticated with `authorization: Bearer brv_mach_...`) and routes `FsService` RPCs carrying `x-brevity-machine: <slug>` metadata to the target machine's open tunnel.

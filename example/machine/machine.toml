@@ -1,0 +1,19 @@
+version = 1
+
+[machine]
+name = "demo-machine"
+api_url = "http://brevityd:8080"
+grpc_url = "http://brevityd:50051"
+preset = "full"
+ephemeral = true
+ephemeral_grace_secs = 15
+tags = ["demo", "linux"]
+
+[net]
+enabled = true
+allow_arbitrary_loopback = true
+
+[[net.services]]
+name = "demo-http"
+target = "127.0.0.1:9999"
+protocol = "tcp"
