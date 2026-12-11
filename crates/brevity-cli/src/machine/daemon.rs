@@ -1,6 +1,7 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{anyhow, Context, Result};
@@ -15,11 +16,15 @@ use tonic::{Code, Request};
 use brevity_core::machine_config::MachinePolicy;
 use brevity_proto::machine::machine_service_client::MachineServiceClient;
 use brevity_proto::machine::{
-    machine_frame, server_frame, unary_response, CapabilitiesUpdate, FsRootInfo, GracefulShutdown,
-    Heartbeat, Hello, MachineFrame, RpcError, ServiceInfo, StreamClose, UnaryResponse,
+    machine_frame, server_frame, stream_open, unary_request, unary_response, CapabilitiesUpdate,
+    FsRootInfo, GracefulShutdown, Heartbeat, Hello, MachineFrame, RpcError, ServiceInfo,
+    StreamClose, UnaryResponse,
 };
 
 use crate::grpc::build_grpc_endpoint;
+use crate::machine::exec::{
+    handle_exec_run, handle_exec_stream, handle_pty_stream, DaemonStreamInput, ExecRuntime,
+};
 use crate::machine::sysinfo::{collect_system_info, local_hostname};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -357,8 +362,13 @@ async fn connect_once(
 
     let mut inbound = client.session(req).await?.into_inner();
     let mut saw_welcome = false;
+    let exec_runtime = ExecRuntime::new();
+    let active_streams: Arc<Mutex<HashMap<u64, mpsc::Sender<DaemonStreamInput>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
+    let active_cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> =
+        Arc::new(Mutex::new(HashMap::new()));
 
-    loop {
+    let result = loop {
         #[cfg(unix)]
         let event = tokio::select! {
             msg = inbound.next() => LoopEvent::Inbound(Box::new(msg)),
@@ -383,7 +393,7 @@ async fn connect_once(
                     })
                     .await;
                 tokio::time::sleep(Duration::from_millis(150)).await;
-                return Ok(SessionExit::Shutdown);
+                break Ok(SessionExit::Shutdown);
             }
             LoopEvent::Reload => {
                 if let Some(update) = try_reload_policy(config_path, policy_lock) {
@@ -396,13 +406,13 @@ async fn connect_once(
             }
             LoopEvent::Inbound(boxed) => match *boxed {
                 None => {
-                    return Ok(SessionExit::Disconnected { saw_welcome });
+                    break Ok(SessionExit::Disconnected { saw_welcome });
                 }
                 Some(Err(status)) => {
                     if status.code() == Code::Unauthenticated {
-                        return Err(status.into());
+                        break Err(status.into());
                     }
-                    return Ok(SessionExit::Disconnected { saw_welcome });
+                    break Ok(SessionExit::Disconnected { saw_welcome });
                 }
                 Some(Ok(frame)) => {
                     let Some(body) = frame.body else {
@@ -430,17 +440,35 @@ async fn connect_once(
                                 .await
                                 .is_err()
                             {
-                                return Ok(SessionExit::Disconnected { saw_welcome });
+                                break Ok(SessionExit::Disconnected { saw_welcome });
                             }
                         }
                         server_frame::Body::Revoked(rev) => {
-                            return Ok(SessionExit::Revoked(rev.reason));
+                            break Ok(SessionExit::Revoked(rev.reason));
                         }
                         server_frame::Body::UnaryRequest(req) => {
-                            let _ = tx
-                                .send(MachineFrame {
-                                    body: Some(machine_frame::Body::UnaryResponse(UnaryResponse {
-                                        stream_id: req.stream_id,
+                            let stream_id = req.stream_id;
+                            let policy_snapshot = policy_lock.read().unwrap().clone();
+                            let tx_reply = tx.clone();
+                            let runtime = exec_runtime.clone();
+                            let cancels = active_cancels.clone();
+                            let (cancel_tx, cancel_rx) = oneshot::channel();
+                            cancels.lock().unwrap().insert(stream_id, cancel_tx);
+
+                            tokio::spawn(async move {
+                                let resp = match req.payload {
+                                    Some(unary_request::Payload::ExecRun(exec_req)) => {
+                                        handle_exec_run(
+                                            runtime,
+                                            policy_snapshot,
+                                            stream_id,
+                                            exec_req,
+                                            cancel_rx,
+                                        )
+                                        .await
+                                    }
+                                    _ => UnaryResponse {
+                                        stream_id,
                                         result: Some(unary_response::Result::Error(RpcError {
                                             status_code: 501,
                                             code: "not_implemented".to_owned(),
@@ -448,36 +476,117 @@ async fn connect_once(
                                             message: "operation not enabled in this daemon build"
                                                 .to_owned(),
                                         })),
-                                    })),
-                                })
-                                .await;
+                                    },
+                                };
+                                cancels.lock().unwrap().remove(&stream_id);
+                                let _ = tx_reply
+                                    .send(MachineFrame {
+                                        body: Some(machine_frame::Body::UnaryResponse(resp)),
+                                    })
+                                    .await;
+                            });
                         }
                         server_frame::Body::StreamOpen(open) => {
-                            let _ = tx
-                                .send(MachineFrame {
-                                    body: Some(machine_frame::Body::StreamClose(StreamClose {
-                                        stream_id: open.stream_id,
-                                        error: Some(RpcError {
-                                            status_code: 501,
-                                            code: "not_implemented".to_owned(),
-                                            errno: 0,
-                                            message:
-                                                "stream target not enabled in this daemon build"
-                                                    .to_owned(),
-                                        }),
-                                    })),
-                                })
-                                .await;
+                            let stream_id = open.stream_id;
+                            let policy_snapshot = policy_lock.read().unwrap().clone();
+                            let tx_out = tx.clone();
+                            let runtime = exec_runtime.clone();
+                            let streams_map = active_streams.clone();
+                            let (in_tx, in_rx) = mpsc::channel::<DaemonStreamInput>(64);
+                            streams_map.lock().unwrap().insert(stream_id, in_tx);
+
+                            tokio::spawn(async move {
+                                match open.target {
+                                    Some(stream_open::Target::ExecStream(es)) => {
+                                        handle_exec_stream(
+                                            runtime,
+                                            policy_snapshot,
+                                            stream_id,
+                                            es,
+                                            in_rx,
+                                            tx_out,
+                                        )
+                                        .await;
+                                    }
+                                    Some(stream_open::Target::Pty(pty)) => {
+                                        handle_pty_stream(
+                                            runtime,
+                                            policy_snapshot,
+                                            stream_id,
+                                            pty,
+                                            in_rx,
+                                            tx_out,
+                                        )
+                                        .await;
+                                    }
+                                    _ => {
+                                        let _ = tx_out
+                                            .send(MachineFrame {
+                                                body: Some(machine_frame::Body::StreamClose(
+                                                    StreamClose {
+                                                        stream_id,
+                                                        error: Some(RpcError {
+                                                            status_code: 501,
+                                                            code: "not_implemented".to_owned(),
+                                                            errno: 0,
+                                                            message:
+                                                                "stream target not enabled in this daemon build"
+                                                                    .to_owned(),
+                                                        }),
+                                                    },
+                                                )),
+                                            })
+                                            .await;
+                                    }
+                                }
+                                streams_map.lock().unwrap().remove(&stream_id);
+                            });
                         }
-                        server_frame::Body::StreamData(_)
-                        | server_frame::Body::StreamResize(_)
-                        | server_frame::Body::StreamSignal(_)
-                        | server_frame::Body::StreamClose(_) => {}
+                        server_frame::Body::StreamData(d) => {
+                            let target = active_streams.lock().unwrap().get(&d.stream_id).cloned();
+                            if let Some(in_tx) = target {
+                                let _ = in_tx.try_send(DaemonStreamInput::Data(d.data));
+                            }
+                        }
+                        server_frame::Body::StreamResize(r) => {
+                            let target = active_streams.lock().unwrap().get(&r.stream_id).cloned();
+                            if let Some(in_tx) = target {
+                                let _ = in_tx.try_send(DaemonStreamInput::Resize {
+                                    cols: r.cols,
+                                    rows: r.rows,
+                                });
+                            }
+                        }
+                        server_frame::Body::StreamSignal(s) => {
+                            let target = active_streams.lock().unwrap().get(&s.stream_id).cloned();
+                            if let Some(in_tx) = target {
+                                let _ = in_tx.try_send(DaemonStreamInput::Signal(s.signal));
+                            }
+                        }
+                        server_frame::Body::StreamClose(c) => {
+                            if let Some(cancel_tx) =
+                                active_cancels.lock().unwrap().remove(&c.stream_id)
+                            {
+                                let _ = cancel_tx.send(());
+                            }
+                            if let Some(in_tx) = active_streams.lock().unwrap().remove(&c.stream_id)
+                            {
+                                let _ = in_tx.try_send(DaemonStreamInput::Close);
+                            }
+                        }
                     }
                 }
             },
         }
+    };
+
+    for (_, cancel_tx) in active_cancels.lock().unwrap().drain() {
+        let _ = cancel_tx.send(());
     }
+    for (_, in_tx) in active_streams.lock().unwrap().drain() {
+        let _ = in_tx.try_send(DaemonStreamInput::Close);
+    }
+    result
 }
 
 enum LoopEvent {

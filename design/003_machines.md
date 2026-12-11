@@ -486,7 +486,7 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
 
 ---
 
-### Phase 2 — Remote Command Execution & Interactive PTY (`exec` + `pty`) · deps: P1 · —
+### Phase 2 — Remote Command Execution & Interactive PTY (`exec` + `pty`) · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `Cargo.toml` & `crates/brevityd/Cargo.toml`: enable `axum = { version = "0.8", features = ["ws"] }`.
@@ -510,15 +510,16 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
     - Active `exec` or `all` lease held by Agent A blocks Agent B's `exec` and `pty` with `409 machine_leased`.
     - Interactive WebSocket `/pty` runs a shell command, handles a `resize` frame, delivers `SIGINT`, and emits `exit` frame cleanly.
 - **Checklist:**
-  - [ ] Enable Axum `"ws"` feature and CLI `portable-pty` + `tokio-tungstenite` dependencies
-  - [ ] Machine daemon `exec` + `pty` handlers with policy checks and process-group kill
-  - [ ] `brevityd` `POST /v1/machines/{m}/exec` and `WS /v1/machines/{m}/pty` with lease and audit hooks
-  - [ ] CLI `brevity machine exec` and `brevity machine shell`
-  - [ ] `p_machines_exec` integration tests passing + full workspace green
+  - [x] Enable Axum `"ws"` feature and CLI `portable-pty` + `tokio-tungstenite` dependencies
+  - [x] Machine daemon `exec` + `pty` handlers with policy checks and process-group kill
+  - [x] `brevityd` `POST /v1/machines/{m}/exec` and `WS /v1/machines/{m}/pty` with lease and audit hooks
+  - [x] CLI `brevity machine exec` and `brevity machine shell`
+  - [x] `p_machines_exec` integration tests passing + full workspace green
+- **Deviation:** `p_machines_exec.rs` lives in `crates/brevity-cli/tests/` (where `brevityd` is a dev-dependency) so it tests the real `brevity-cli` daemon and `brevityd` in-process without a circular workspace dependency.
 
 ---
 
-### Phase 3 — Remote Machine Filesystem (HTTP FS + `brevity mount --machine` FUSE) · deps: P1 · —
+### Phase 3 — Remote Machine Filesystem (HTTP FS + `brevity mount --machine` FUSE) · deps: P1 · IN PROGRESS
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/fs_jail.rs`:

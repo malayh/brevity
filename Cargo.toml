@@ -16,7 +16,7 @@ license = "MIT"
 anyhow = "1"
 aes-gcm = "0.10"
 argon2 = "0.5"
-axum = "0.8"
+axum = { version = "0.8", features = ["ws"] }
 base64 = "0.22"
 blake3 = "1"
 bytes = "1"
@@ -32,6 +32,7 @@ libc = "0.2"
 moka = { version = "0.12", features = ["future"] }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 percent-encoding = "2"
+portable-pty = "0.8"
 prost = "0.13"
 quick-xml = "0.37"
 rand = "0.8"
@@ -48,6 +49,7 @@ thiserror = "2"
 tokio = { version = "1", features = ["full"] }
 tokio-rustls = "0.26"
 tokio-stream = { version = "0.1", features = ["net"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 toml = "0.8"
 tonic = { version = "0.12", features = ["tls", "tls-roots", "tls-webpki-roots"] }
 tonic-build = "0.12"

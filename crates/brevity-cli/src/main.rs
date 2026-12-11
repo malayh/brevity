@@ -16,7 +16,7 @@ use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
-use brevity_cli::machine::{daemon, service};
+use brevity_cli::machine::{client_exec, daemon, service};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -172,6 +172,34 @@ enum MachineAction {
     Service {
         #[command(subcommand)]
         action: MachineServiceAction,
+    },
+    Exec {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(long)]
+        timeout: Option<u64>,
+        #[arg(long, default_value_t = false)]
+        shell: bool,
+        #[arg(long = "env")]
+        env_vars: Vec<String>,
+        #[arg(trailing_var_arg = true, required = true)]
+        cmd: Vec<String>,
+    },
+    Shell {
+        machine: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+        #[arg(long)]
+        cwd: Option<String>,
+        #[arg(trailing_var_arg = true)]
+        cmd: Vec<String>,
     },
 }
 
@@ -1266,6 +1294,60 @@ async fn main() -> Result<()> {
                     println!("{}", serde_json::to_string_pretty(&res)?);
                 }
             },
+            MachineAction::Exec {
+                machine,
+                tenant,
+                wait,
+                cwd,
+                timeout,
+                shell,
+                env_vars,
+                cmd,
+            } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let code = client_exec::run_exec_cli(client_exec::ExecCliOpts {
+                    base_url: &url,
+                    token: &tok,
+                    machine: &machine,
+                    tenant: tenant.as_deref(),
+                    wait,
+                    cwd: cwd.as_deref(),
+                    timeout_secs: timeout,
+                    shell,
+                    env_pairs: &env_vars,
+                    cmd: &cmd,
+                })
+                .await?;
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
+            MachineAction::Shell {
+                machine,
+                tenant,
+                wait,
+                cwd,
+                cmd,
+            } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let code = client_exec::run_shell_cli(
+                    &url,
+                    &tok,
+                    &machine,
+                    tenant.as_deref(),
+                    wait,
+                    cwd.as_deref(),
+                    &cmd,
+                )
+                .await?;
+                if code != 0 {
+                    std::process::exit(code);
+                }
+            }
         },
     }
 

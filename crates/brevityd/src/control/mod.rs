@@ -273,6 +273,11 @@ pub fn build_router(state: AppState) -> Router {
             post(machines::http::ping_machine),
         )
         .route(
+            "/v1/machines/{machine}/exec",
+            post(machines::exec::exec_command),
+        )
+        .route("/v1/machines/{machine}/pty", get(machines::exec::pty_ws))
+        .route(
             "/v1/machines/{machine}/leases",
             post(machines::http::acquire_machine_lease).get(machines::http::list_machine_leases),
         )
