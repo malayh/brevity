@@ -22,10 +22,12 @@ use brevity_proto::machine::{
 };
 
 use crate::grpc::build_grpc_endpoint;
+use crate::machine::browser::BrowserManager;
 use crate::machine::exec::{
     handle_exec_run, handle_exec_stream, handle_pty_stream, DaemonStreamInput, ExecRuntime,
 };
 use crate::machine::fs_jail::MachineFsDispatcher;
+use crate::machine::net::handle_tunnel_stream;
 use crate::machine::sysinfo::{collect_system_info, local_hostname};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -365,6 +367,7 @@ async fn connect_once(
     let mut saw_welcome = false;
     let exec_runtime = ExecRuntime::new();
     let fs_dispatcher = MachineFsDispatcher::new();
+    let browser_mgr = BrowserManager::new();
     let active_streams: Arc<Mutex<HashMap<u64, mpsc::Sender<DaemonStreamInput>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let active_cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> =
@@ -454,6 +457,7 @@ async fn connect_once(
                             let tx_reply = tx.clone();
                             let runtime = exec_runtime.clone();
                             let fs_disp = fs_dispatcher.clone();
+                            let browser = browser_mgr.clone();
                             let cancels = active_cancels.clone();
                             let (cancel_tx, cancel_rx) = oneshot::channel();
                             cancels.lock().unwrap().insert(stream_id, cancel_tx);
@@ -470,6 +474,11 @@ async fn connect_once(
                                             cancel_rx,
                                         )
                                         .await
+                                    }
+                                    Some(unary_request::Payload::BrowserEnsure(br_req)) => {
+                                        browser
+                                            .handle_ensure(&policy_snapshot, stream_id, br_req)
+                                            .await
                                     }
                                     Some(unary_request::Payload::FsOp(fs_req)) => {
                                         tokio::task::spawn_blocking(move || {
@@ -547,6 +556,17 @@ async fn connect_once(
                                         )
                                         .await;
                                     }
+                                    Some(stream_open::Target::Tunnel(tun)) => {
+                                        handle_tunnel_stream(
+                                            policy_snapshot,
+                                            stream_id,
+                                            open.initial_window_bytes,
+                                            tun,
+                                            in_rx,
+                                            tx_out,
+                                        )
+                                        .await;
+                                    }
                                     _ => {
                                         let _ = tx_out
                                             .send(MachineFrame {
@@ -573,7 +593,13 @@ async fn connect_once(
                         server_frame::Body::StreamData(d) => {
                             let target = active_streams.lock().unwrap().get(&d.stream_id).cloned();
                             if let Some(in_tx) = target {
-                                let _ = in_tx.try_send(DaemonStreamInput::Data(d.data));
+                                if d.credit_grant > 0 {
+                                    let _ =
+                                        in_tx.send(DaemonStreamInput::Credit(d.credit_grant)).await;
+                                }
+                                if !d.data.is_empty() {
+                                    let _ = in_tx.send(DaemonStreamInput::Data(d.data)).await;
+                                }
                             }
                         }
                         server_frame::Body::StreamResize(r) => {
@@ -615,6 +641,7 @@ async fn connect_once(
         let _ = in_tx.try_send(DaemonStreamInput::Close);
     }
     fs_dispatcher.clear_all();
+    browser_mgr.shutdown();
     result
 }
 

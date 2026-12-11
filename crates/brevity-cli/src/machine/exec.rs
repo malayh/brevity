@@ -23,6 +23,7 @@ const STREAM_CHUNK_SIZE: usize = 32 * 1024;
 #[derive(Debug)]
 pub enum DaemonStreamInput {
     Data(Vec<u8>),
+    Credit(u32),
     Resize { cols: u32, rows: u32 },
     Signal(String),
     Close,
@@ -287,7 +288,8 @@ pub async fn handle_exec_stream(
                         let _ = child.kill().await;
                         break child.wait().await.ok();
                     }
-                    Some(DaemonStreamInput::Resize { .. }) => {}
+                    Some(DaemonStreamInput::Resize { .. })
+                    | Some(DaemonStreamInput::Credit(_)) => {}
                 }
             }
         }
@@ -513,6 +515,7 @@ pub async fn handle_pty_stream(
                         }
                         break;
                     }
+                    Some(DaemonStreamInput::Credit(_)) => {}
                 }
             }
         }

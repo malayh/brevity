@@ -3,6 +3,7 @@ pub mod fs_http;
 pub mod grpc;
 pub mod http;
 pub mod leases;
+pub mod net;
 pub mod reaper;
 pub mod registry;
 

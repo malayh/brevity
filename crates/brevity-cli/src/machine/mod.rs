@@ -1,6 +1,9 @@
+pub mod browser;
 pub mod client_exec;
+pub mod client_tunnel;
 pub mod daemon;
 pub mod exec;
 pub mod fs_jail;
+pub mod net;
 pub mod service;
 pub mod sysinfo;

@@ -296,6 +296,14 @@ pub fn build_router(state: AppState) -> Router {
             post(machines::fs_http::rename_path),
         )
         .route(
+            "/v1/machines/{machine}/tunnel",
+            get(machines::net::tunnel_ws),
+        )
+        .route(
+            "/v1/machines/{machine}/browser/ensure",
+            post(machines::net::browser_ensure),
+        )
+        .route(
             "/v1/machines/{machine}/leases",
             post(machines::http::acquire_machine_lease).get(machines::http::list_machine_leases),
         )

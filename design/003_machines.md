@@ -550,7 +550,7 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
 
 ---
 
-### Phase 4 — Open Port Forwarding (`net:tunnel`) & Browser CDP Helper (`browser`) · deps: P1 · IN PROGRESS
+### Phase 4 — Open Port Forwarding (`net:tunnel`) & Browser CDP Helper (`browser`) · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - `crates/brevity-cli/src/machine/net.rs`:
@@ -574,15 +574,16 @@ Execute one requested phase at a time. Do not combine or run phases concurrently
     - `brevity machine browser` against a mock CDP HTTP+WS server on port `P1` bound locally to port `P2 != P1` rewrites `Host` and `webSocketDebuggerUrl` to `127.0.0.1:P2` and completes a WebSocket CDP JSON-RPC round-trip.
     - Active `browser` lease held by Agent A blocks Agent B from opening `cdp` (`409 machine_leased`) while still permitting Agent B to tunnel a non-browser service like `ollama`.
 - **Checklist:**
-  - [ ] Machine daemon `[net]` policy + TCP/Unix dialer + flow-controlled stream bridge
-  - [ ] Machine daemon `[browser]` CDP probe/launcher + built-in `cdp` service registration
-  - [ ] `brevityd` `WS /v1/machines/{m}/tunnel` + `POST /v1/machines/{m}/browser/ensure`
-  - [ ] CLI `brevity machine tunnel` (TCP + Unix) and `brevity machine browser` (CDP proxy + Host/port rewrite)
-  - [ ] `p_machines_net` integration tests passing + full workspace green
+  - [x] Machine daemon `[net]` policy + TCP/Unix dialer + flow-controlled stream bridge
+  - [x] Machine daemon `[browser]` CDP probe/launcher + built-in `cdp` service registration
+  - [x] `brevityd` `WS /v1/machines/{m}/tunnel` + `POST /v1/machines/{m}/browser/ensure`
+  - [x] CLI `brevity machine tunnel` (TCP + Unix) and `brevity machine browser` (CDP proxy + Host/port rewrite)
+  - [x] `p_machines_net` integration tests passing + full workspace green
+- **Deviation:** `p_machines_net.rs` lives in `crates/brevity-cli/tests/` so it runs the real daemon, TCP/Unix tunnels, and CDP proxy in-process.
 
 ---
 
-### Phase 5 — Desktop Screen (VNC/RFB Bridge + Screenshot & Input API) & Clipboard · deps: P1, P4 · —
+### Phase 5 — Desktop Screen (VNC/RFB Bridge + Screenshot & Input API) & Clipboard · deps: P1, P4 · IN PROGRESS
 
 - **Deliverables:**
   - `crates/brevity-cli/Cargo.toml`: add `image` (minimal features `["png", "jpeg"]`) and `flate2` (for RFB Zlib/ZRLE decoding) + `des` (for RFB VNC password challenge).

@@ -16,7 +16,7 @@ use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{ApiClient, CliConfig};
-use brevity_cli::machine::{client_exec, daemon, service};
+use brevity_cli::machine::{client_exec, client_tunnel, daemon, service};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -206,6 +206,30 @@ enum MachineAction {
     Fs {
         #[command(subcommand)]
         action: MachineFsAction,
+    },
+    Tunnel {
+        machine: String,
+        #[arg(long)]
+        service: Option<String>,
+        #[arg(long)]
+        remote: Option<String>,
+        #[arg(long)]
+        local: String,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Browser {
+        machine: String,
+        #[arg(long, default_value_t = 9222)]
+        local_port: u16,
+        #[arg(long)]
+        headless: Option<bool>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
     },
 }
 
@@ -1489,6 +1513,78 @@ async fn main() -> Result<()> {
                         println!("{}", serde_json::to_string_pretty(&resp)?);
                     }
                 }
+            }
+            MachineAction::Tunnel {
+                machine,
+                service,
+                remote,
+                local,
+                tenant,
+                wait,
+            } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let target = match (&service, &remote) {
+                    (Some(s), None) => client_tunnel::TunnelTarget::Service(s.clone()),
+                    (None, Some(r)) => client_tunnel::TunnelTarget::Remote(r.clone()),
+                    _ => return Err(anyhow!("provide exactly one of --service or --remote")),
+                };
+                let handle = client_tunnel::start_local_tunnel(
+                    &url,
+                    &tok,
+                    &machine,
+                    tenant.as_deref(),
+                    wait,
+                    target,
+                    &local,
+                )
+                .await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "machine": machine,
+                        "local_addr": handle.local_addr,
+                        "service": service,
+                        "remote": remote,
+                    }))?
+                );
+                let _ = tokio::signal::ctrl_c().await;
+                handle.abort();
+            }
+            MachineAction::Browser {
+                machine,
+                local_port,
+                headless,
+                tenant,
+                wait,
+            } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                let handle = client_tunnel::start_browser_proxy(
+                    &url,
+                    &tok,
+                    &machine,
+                    tenant.as_deref(),
+                    wait,
+                    local_port,
+                    headless,
+                )
+                .await?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({
+                        "machine": machine,
+                        "browser": handle.browser,
+                        "local_port": handle.local_port,
+                        "remote_port": handle.remote_port,
+                        "http_url": handle.http_url,
+                        "ws_url": handle.ws_url,
+                    }))?
+                );
+                let _ = tokio::signal::ctrl_c().await;
+                handle.task.abort();
             }
         },
     }
