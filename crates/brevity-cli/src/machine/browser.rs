@@ -58,6 +58,14 @@ impl BrowserManager {
             ));
         }
 
+        if policy.browser.mode == BrowserMode::Extension {
+            return Err(rpc_err(
+                503,
+                "browser_extension_not_connected",
+                "no Brevity browser extension is connected (run `brevity machine browser-ext install` and load ~/.brevity/extension)".to_owned(),
+            ));
+        }
+
         let port = policy.browser.cdp_port;
         if policy.browser.mode != BrowserMode::Launch {
             if let Some(name) = probe_cdp(port).await {
@@ -67,6 +75,8 @@ impl BrowserManager {
                     browser: name,
                     cdp_ready: true,
                     ws_path: String::new(),
+                    browser_id: String::new(),
+                    mode: "cdp".to_owned(),
                 });
             }
             if let Some((active_port, ws_path, label)) = discover_devtools_active_port(policy).await
@@ -77,6 +87,8 @@ impl BrowserManager {
                     browser: label,
                     cdp_ready: true,
                     ws_path,
+                    browser_id: String::new(),
+                    mode: "cdp".to_owned(),
                 });
             }
             if policy.browser.mode == BrowserMode::Attach {
@@ -93,6 +105,8 @@ impl BrowserManager {
                 browser: name,
                 cdp_ready: true,
                 ws_path: String::new(),
+                browser_id: String::new(),
+                mode: "cdp".to_owned(),
             });
         }
 
@@ -143,6 +157,8 @@ impl BrowserManager {
                     browser: name,
                     cdp_ready: true,
                     ws_path: String::new(),
+                    browser_id: String::new(),
+                    mode: "cdp".to_owned(),
                 });
             }
             tokio::time::sleep(Duration::from_millis(200)).await;

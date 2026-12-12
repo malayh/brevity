@@ -50,6 +50,7 @@ pub struct BrowserEnsureQuery {
 #[derive(Debug, Default, Deserialize)]
 pub struct BrowserEnsureBody {
     pub headless_override: Option<bool>,
+    pub browser: Option<String>,
 }
 
 pub async fn tunnel_ws(
@@ -186,13 +187,19 @@ pub async fn browser_ensure(
     };
 
     let actor = build_actor_meta(tenant.id, &principal);
-    let headless_override = body.and_then(|b| b.0.headless_override);
+    let (headless_override, browser) = match body {
+        Some(Json(b)) => (b.headless_override, b.browser.unwrap_or_default()),
+        None => (None, String::new()),
+    };
     let resp = state
         .machines
         .call_unary(
             &session,
             actor,
-            unary_request::Payload::BrowserEnsure(BrowserEnsureRequest { headless_override }),
+            unary_request::Payload::BrowserEnsure(BrowserEnsureRequest {
+                headless_override,
+                browser,
+            }),
             Duration::from_secs(15),
         )
         .await?;
@@ -221,6 +228,8 @@ pub async fn browser_ensure(
                 "browser": reply.browser,
                 "cdp_ready": reply.cdp_ready,
                 "ws_path": (!reply.ws_path.is_empty()).then_some(reply.ws_path),
+                "browser_id": (!reply.browser_id.is_empty()).then_some(reply.browser_id),
+                "mode": (!reply.mode.is_empty()).then_some(reply.mode),
             })))
         }
         Some(unary_response::Result::Error(err)) => Err(rpc_error_to_api(err)),

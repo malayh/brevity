@@ -491,15 +491,49 @@ pub fn build_actor_meta(tenant_id: uuid::Uuid, principal: &Principal) -> ActorMe
 }
 
 pub fn rpc_error_to_api(err: brevity_proto::machine::RpcError) -> MachineApiError {
-    let brevity_err = match StatusCode::from_u16(err.status_code as u16) {
-        Ok(StatusCode::BAD_REQUEST) => BrevityError::Validation(err.message),
-        Ok(StatusCode::UNAUTHORIZED) => BrevityError::Unauthorized(err.message),
-        Ok(StatusCode::FORBIDDEN) => BrevityError::Forbidden(err.message),
-        Ok(StatusCode::NOT_FOUND) => BrevityError::NotFound(err.message),
-        Ok(StatusCode::CONFLICT) => BrevityError::Conflict(err.message),
-        Ok(StatusCode::SERVICE_UNAVAILABLE) => BrevityError::ServiceUnavailable(err.message),
-        Ok(StatusCode::GATEWAY_TIMEOUT) => BrevityError::GatewayTimeout(err.message),
-        _ => BrevityError::Internal(format!("{}: {}", err.code, err.message)),
+    let status = StatusCode::from_u16(err.status_code as u16)
+        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    if !err.code.trim().is_empty() {
+        return MachineApiError::Rpc {
+            status,
+            code: err.code,
+            message: err.message,
+        };
+    }
+    let brevity_err = match status {
+        StatusCode::BAD_REQUEST => BrevityError::Validation(err.message),
+        StatusCode::UNAUTHORIZED => BrevityError::Unauthorized(err.message),
+        StatusCode::FORBIDDEN => BrevityError::Forbidden(err.message),
+        StatusCode::NOT_FOUND => BrevityError::NotFound(err.message),
+        StatusCode::CONFLICT => BrevityError::Conflict(err.message),
+        StatusCode::SERVICE_UNAVAILABLE => BrevityError::ServiceUnavailable(err.message),
+        StatusCode::GATEWAY_TIMEOUT => BrevityError::GatewayTimeout(err.message),
+        _ => BrevityError::Internal(err.message),
     };
     MachineApiError::Brevity(brevity_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rpc_error_to_api;
+    use axum::response::IntoResponse;
+    use brevity_proto::machine::RpcError;
+
+    #[tokio::test]
+    async fn rpc_error_preserves_daemon_code_on_503() {
+        let resp = rpc_error_to_api(RpcError {
+            status_code: 503,
+            code: "browser_paused".to_owned(),
+            errno: 0,
+            message: "browser is paused".to_owned(),
+        })
+        .into_response();
+        assert_eq!(resp.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = axum::body::to_bytes(resp.into_body(), 64 * 1024)
+            .await
+            .unwrap();
+        let val: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(val["code"], "browser_paused");
+        assert_eq!(val["message"], "browser is paused");
+    }
 }

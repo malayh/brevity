@@ -18,9 +18,11 @@ pub enum MachinePreset {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BrowserMode {
+    #[default]
+    Auto,
+    Extension,
     Attach,
     Launch,
-    #[default]
     AttachOrLaunch,
 }
 
@@ -648,7 +650,7 @@ fn resolve_browser(
     };
     Ok(ResolvedBrowserPolicy {
         enabled,
-        mode: sec.mode.unwrap_or(BrowserMode::AttachOrLaunch),
+        mode: sec.mode.unwrap_or(BrowserMode::Auto),
         cdp_port,
         binary: sec.binary.unwrap_or_else(|| "auto".to_owned()),
         profile_dir,
@@ -788,5 +790,18 @@ path = "~/Code"
             parsed.credentials_file,
             PathBuf::from("/home/alice/.brevity/machine-credentials.toml")
         );
+        assert_eq!(parsed.browser.mode, BrowserMode::Auto);
+
+        let ext_only = r#"
+version = 1
+[machine]
+name = "alice-pc"
+[browser]
+enabled = true
+mode = "extension"
+"#;
+        let ext_parsed = MachinePolicy::parse_toml(ext_only, home, cfg_dir).unwrap();
+        assert!(ext_parsed.browser.enabled);
+        assert_eq!(ext_parsed.browser.mode, BrowserMode::Extension);
     }
 }

@@ -19,6 +19,11 @@ use brevity_core::error::BrevityError;
 
 pub enum MachineApiError {
     Brevity(BrevityError),
+    Rpc {
+        status: StatusCode,
+        code: String,
+        message: String,
+    },
     Offline {
         machine: String,
         last_seen_at: Option<DateTime<Utc>>,
@@ -44,6 +49,18 @@ impl IntoResponse for MachineApiError {
                     .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
                 (status, Json(err.body())).into_response()
             }
+            Self::Rpc {
+                status,
+                code,
+                message,
+            } => (
+                status,
+                Json(json!({
+                    "code": code,
+                    "message": message,
+                })),
+            )
+                .into_response(),
             Self::Offline {
                 machine,
                 last_seen_at,

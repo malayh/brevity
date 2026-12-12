@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Brevity Browser Bridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <main class="panel">
+    <header class="header">
+      <div class="title-row">
+        <span class="brand">Brevity</span>
+        <span id="status-pill" class="pill pill-off">Daemon offline</span>
+      </div>
+      <div id="browser-meta" class="meta"></div>
+    </header>
+
+    <section class="card row-between">
+      <div>
+        <div class="label">Pause agent access</div>
+        <div class="hint">Detaches active tabs immediately</div>
+      </div>
+      <label class="switch">
+        <input id="pause-toggle" type="checkbox" />
+        <span class="slider"></span>
+      </label>
+    </section>
+
+    <section class="card stack">
+      <label class="label" for="label-input">Browser label</label>
+      <div class="row">
+        <input id="label-input" class="input" type="text" maxlength="48" placeholder="brave" />
+        <button id="save-label" class="btn">Save</button>
+      </div>
+      <label class="check-row">
+        <input id="default-toggle" type="checkbox" />
+        <span>Set as default browser</span>
+      </label>
+    </section>
+
+    <section class="card stack">
+      <div class="row-between">
+        <span class="label">Active tabs (<span id="tab-count">0</span>)</span>
+        <button id="detach-all" class="btn-link" hidden>Detach all</button>
+      </div>
+      <div id="tabs-list" class="tabs-list">
+        <div class="hint">No attached tabs</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span id="instance-id" class="mono"></span>
+      <button id="reconnect-btn" class="btn-link">Reconnect</button>
+    </footer>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Brevity Browser Bridge",
+  "version": "1.0.0",
+  "description": "Connects this browser profile to your local Brevity machine daemon.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3JWJAYUTla2OiLSTS/eXhXw/1BmwNBf2kZB4JLQEgKXHq7EFxkrXsCIooEBr/W6tRWohDM/JVqJGxgeN/mQxj1JtAM/CvX/oUi7J+JV8BiCpN7vjQc3Hota7Tw7GCrkcW05KTd9iGAiD6kiLmISjctS2CpggFFi/46oBncl24rvjTnvADOoeaUkXSV+9TiKuhbJST3pwGf8UR8ktCIIxZN7k0kvxMtz9bVQfiYIVcdE+rZUovKdTMxqT8IqJuOdafzlAc64wP2zVEktEu0sEAxdrf/sbEKz+oWbx9Cs4/J3DmbHzifzP2QVqzPHUxzZ+TwbIeZ1+LIev72CRYqTriwIDAQAB",
+  "permissions": [
+    "debugger",
+    "tabs",
+    "tabGroups",
+    "storage",
+    "nativeMessaging",
+    "cookies",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Brevity Browser Bridge",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "48": "icon-48.png",
+      "128": "icon-128.png"
+    }
+  },
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  }
+}

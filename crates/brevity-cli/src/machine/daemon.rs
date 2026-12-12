@@ -23,6 +23,7 @@ use brevity_proto::machine::{
 
 use crate::grpc::build_grpc_endpoint;
 use crate::machine::browser::BrowserManager;
+use crate::machine::browser_bridge::{BrowserBridge, BrowserSnapshot};
 use crate::machine::clipboard::{handle_clipboard_get, handle_clipboard_set};
 use crate::machine::exec::{
     handle_exec_run, handle_exec_stream, handle_pty_stream, DaemonStreamInput, ExecRuntime,
@@ -33,7 +34,7 @@ use crate::machine::rfb::handle_vnc_stream;
 use crate::machine::screen::{
     handle_screen_info, handle_screen_input, handle_screen_shot, probe_screen_warnings,
 };
-use crate::machine::sysinfo::{collect_system_info, local_hostname};
+use crate::machine::sysinfo::{collect_system_info_with_browsers, local_hostname};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MachineCredentials {
@@ -263,6 +264,10 @@ pub async fn run_daemon(
 
     let _pid_guard = PidGuard::create(pid_file_path(&config_path))?;
     let policy_lock = Arc::new(RwLock::new(initial_policy));
+    let browser_bridge = BrowserBridge::new();
+    browser_bridge.set_machine_slug(creds.slug.clone());
+    #[cfg(unix)]
+    let bridge_listener = browser_bridge.clone().start_listener()?;
     let mut backoff_secs: u64 = 1;
 
     #[cfg(unix)]
@@ -270,7 +275,7 @@ pub async fn run_daemon(
     #[cfg(unix)]
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
 
-    loop {
+    let exit_res = loop {
         let grpc_url = {
             let p = policy_lock.read().unwrap();
             p.grpc_url.clone()
@@ -280,6 +285,7 @@ pub async fn run_daemon(
             &creds,
             &config_path,
             &policy_lock,
+            &browser_bridge,
             &mut ready_tx,
             #[cfg(unix)]
             &mut sighup,
@@ -289,9 +295,9 @@ pub async fn run_daemon(
         .await;
 
         match connect_res {
-            Ok(SessionExit::Shutdown) => return Ok(()),
+            Ok(SessionExit::Shutdown) => break Ok(()),
             Ok(SessionExit::Revoked(reason)) => {
-                return Err(anyhow!("machine revoked: {reason}"));
+                break Err(anyhow!("machine revoked: {reason}"));
             }
             Ok(SessionExit::Disconnected { saw_welcome }) => {
                 if saw_welcome {
@@ -301,7 +307,7 @@ pub async fn run_daemon(
             Err(err) => {
                 if let Some(status) = err.downcast_ref::<tonic::Status>() {
                     if status.code() == Code::Unauthenticated {
-                        return Err(anyhow!(
+                        break Err(anyhow!(
                             "machine authentication rejected: {}",
                             status.message()
                         ));
@@ -322,10 +328,10 @@ pub async fn run_daemon(
         {
             tokio::select! {
                 _ = tokio::time::sleep(sleep_dur) => {}
-                _ = tokio::signal::ctrl_c() => return Ok(()),
-                _ = sigterm.recv() => return Ok(()),
+                _ = tokio::signal::ctrl_c() => break Ok(()),
+                _ = sigterm.recv() => break Ok(()),
                 _ = sighup.recv() => {
-                    try_reload_policy(&config_path, &policy_lock);
+                    try_reload_policy(&config_path, &policy_lock, &browser_bridge.snapshots());
                 }
             }
         }
@@ -333,10 +339,15 @@ pub async fn run_daemon(
         {
             tokio::select! {
                 _ = tokio::time::sleep(sleep_dur) => {}
-                _ = tokio::signal::ctrl_c() => return Ok(()),
+                _ = tokio::signal::ctrl_c() => break Ok(()),
             }
         }
-    }
+    };
+
+    #[cfg(unix)]
+    bridge_listener.abort();
+    browser_bridge.shutdown();
+    exit_res
 }
 
 enum SessionExit {
@@ -350,6 +361,7 @@ async fn connect_once(
     creds: &MachineCredentials,
     config_path: &Path,
     policy_lock: &Arc<RwLock<MachinePolicy>>,
+    browser_bridge: &BrowserBridge,
     ready_tx: &mut Option<oneshot::Sender<String>>,
     #[cfg(unix)] sighup: &mut tokio::signal::unix::Signal,
     #[cfg(unix)] sigterm: &mut tokio::signal::unix::Signal,
@@ -359,7 +371,7 @@ async fn connect_once(
     let mut client = MachineServiceClient::new(channel).max_decoding_message_size(16 * 1024 * 1024);
 
     let (tx, rx) = mpsc::channel::<MachineFrame>(128);
-    let hello = build_hello(&policy_lock.read().unwrap());
+    let hello = build_hello(&policy_lock.read().unwrap(), &browser_bridge.snapshots());
     tx.send(MachineFrame {
         body: Some(machine_frame::Body::Hello(hello)),
     })
@@ -374,6 +386,7 @@ async fn connect_once(
     let exec_runtime = ExecRuntime::new();
     let fs_dispatcher = MachineFsDispatcher::new();
     let browser_mgr = BrowserManager::new();
+    let mut bridge_changes = browser_bridge.subscribe_changes();
     let active_streams: Arc<Mutex<HashMap<u64, mpsc::Sender<DaemonStreamInput>>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let active_cancels: Arc<Mutex<HashMap<u64, oneshot::Sender<()>>>> =
@@ -383,6 +396,7 @@ async fn connect_once(
         #[cfg(unix)]
         let event = tokio::select! {
             msg = inbound.next() => LoopEvent::Inbound(Box::new(msg)),
+            Ok(()) = bridge_changes.changed() => LoopEvent::BridgeChanged,
             _ = sighup.recv() => LoopEvent::Reload,
             _ = sigterm.recv() => LoopEvent::Shutdown,
             _ = tokio::signal::ctrl_c() => LoopEvent::Shutdown,
@@ -390,6 +404,7 @@ async fn connect_once(
         #[cfg(not(unix))]
         let event = tokio::select! {
             msg = inbound.next() => LoopEvent::Inbound(Box::new(msg)),
+            Ok(()) = bridge_changes.changed() => LoopEvent::BridgeChanged,
             _ = tokio::signal::ctrl_c() => LoopEvent::Shutdown,
         };
 
@@ -406,8 +421,21 @@ async fn connect_once(
                 tokio::time::sleep(Duration::from_millis(150)).await;
                 break Ok(SessionExit::Shutdown);
             }
+            LoopEvent::BridgeChanged => {
+                let update = build_capabilities_update(
+                    &policy_lock.read().unwrap(),
+                    &browser_bridge.snapshots(),
+                );
+                let _ = tx
+                    .send(MachineFrame {
+                        body: Some(machine_frame::Body::CapabilitiesUpdate(update)),
+                    })
+                    .await;
+            }
             LoopEvent::Reload => {
-                if let Some(update) = try_reload_policy(config_path, policy_lock) {
+                if let Some(update) =
+                    try_reload_policy(config_path, policy_lock, &browser_bridge.snapshots())
+                {
                     let _ = tx
                         .send(MachineFrame {
                             body: Some(machine_frame::Body::CapabilitiesUpdate(update)),
@@ -432,6 +460,7 @@ async fn connect_once(
                     match body {
                         server_frame::Body::Welcome(w) => {
                             saw_welcome = true;
+                            browser_bridge.set_machine_slug(w.slug.clone());
                             eprintln!(
                                 "brevity machine connected: slug={} id={}",
                                 w.slug, w.machine_id
@@ -441,7 +470,9 @@ async fn connect_once(
                             }
                         }
                         server_frame::Body::Ping(_) => {
-                            let sys_json = collect_system_info().to_string();
+                            let sys_json =
+                                collect_system_info_with_browsers(&browser_bridge.snapshots())
+                                    .to_string();
                             if tx
                                 .send(MachineFrame {
                                     body: Some(machine_frame::Body::Heartbeat(Heartbeat {
@@ -721,6 +752,7 @@ async fn connect_once(
 
 enum LoopEvent {
     Inbound(Box<Option<std::result::Result<brevity_proto::machine::ServerFrame, tonic::Status>>>),
+    BridgeChanged,
     Reload,
     Shutdown,
 }
@@ -728,10 +760,11 @@ enum LoopEvent {
 fn try_reload_policy(
     config_path: &Path,
     policy_lock: &Arc<RwLock<MachinePolicy>>,
+    browsers: &[BrowserSnapshot],
 ) -> Option<CapabilitiesUpdate> {
     match load_policy(config_path) {
         Ok(updated) => {
-            let msg = build_capabilities_update(&updated);
+            let msg = build_capabilities_update(&updated, browsers);
             *policy_lock.write().unwrap() = updated;
             eprintln!("brevity machine reloaded {}", config_path.display());
             Some(msg)
@@ -743,7 +776,7 @@ fn try_reload_policy(
     }
 }
 
-fn build_hello(policy: &MachinePolicy) -> Hello {
+fn build_hello(policy: &MachinePolicy, browsers: &[BrowserSnapshot]) -> Hello {
     Hello {
         os: std::env::consts::OS.to_owned(),
         arch: std::env::consts::ARCH.to_owned(),
@@ -769,11 +802,14 @@ fn build_hello(policy: &MachinePolicy) -> Hello {
                 builtin: s.builtin,
             })
             .collect(),
-        system_info_json: collect_system_info().to_string(),
+        system_info_json: collect_system_info_with_browsers(browsers).to_string(),
     }
 }
 
-fn build_capabilities_update(policy: &MachinePolicy) -> CapabilitiesUpdate {
+fn build_capabilities_update(
+    policy: &MachinePolicy,
+    browsers: &[BrowserSnapshot],
+) -> CapabilitiesUpdate {
     CapabilitiesUpdate {
         tags: policy.tags.iter().map(|t| t.as_str().to_owned()).collect(),
         apps_json: serde_json::to_string(&policy.apps).unwrap_or_else(|_| "{}".to_owned()),
@@ -795,6 +831,6 @@ fn build_capabilities_update(policy: &MachinePolicy) -> CapabilitiesUpdate {
                 builtin: s.builtin,
             })
             .collect(),
-        system_info_json: collect_system_info().to_string(),
+        system_info_json: collect_system_info_with_browsers(browsers).to_string(),
     }
 }

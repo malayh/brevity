@@ -1306,6 +1306,16 @@ fn machine_err_to_status(err: MachineApiError) -> Status {
             libc::EBUSY,
             &format!("machine surface '{surface}' leased by '{holder_agent_id}'"),
         ),
+        MachineApiError::Rpc {
+            status, message, ..
+        } => match status.as_u16() {
+            401 | 403 => errno_status(libc::EACCES, &message),
+            404 => errno_status(libc::ENOENT, &message),
+            400 => errno_status(libc::EINVAL, &message),
+            409 => errno_status(libc::EBUSY, &message),
+            503 => errno_status(libc::EHOSTUNREACH, &message),
+            _ => errno_status(libc::EIO, &message),
+        },
         MachineApiError::Brevity(b) => match b.status_code() {
             401 | 403 => errno_status(libc::EACCES, &b.to_string()),
             404 => errno_status(libc::ENOENT, &b.to_string()),

@@ -2,6 +2,8 @@ use std::process::Command;
 
 use serde_json::{json, Value};
 
+use crate::machine::browser_bridge::BrowserSnapshot;
+
 pub fn local_hostname() -> String {
     let mut buf = [0u8; 256];
     let rc = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
@@ -18,11 +20,29 @@ pub fn local_hostname() -> String {
 }
 
 pub fn collect_system_info() -> Value {
+    collect_system_info_with_browsers(&[])
+}
+
+pub fn collect_system_info_with_browsers(browsers: &[BrowserSnapshot]) -> Value {
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1);
     let memory_mb = detect_memory_mb();
     let gpus = detect_gpus();
+    let browsers_json: Vec<Value> = browsers
+        .iter()
+        .map(|b| {
+            json!({
+                "id": b.id,
+                "label": b.label,
+                "browser": b.browser,
+                "mode": b.mode,
+                "is_default": b.is_default,
+                "paused": b.paused,
+                "attached_tabs": b.attached_tabs,
+            })
+        })
+        .collect();
     json!({
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -30,6 +50,7 @@ pub fn collect_system_info() -> Value {
         "cpu_cores": cpu_cores,
         "memory_mb": memory_mb,
         "gpus": gpus,
+        "browsers": browsers_json,
     })
 }
 

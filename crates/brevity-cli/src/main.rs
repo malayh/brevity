@@ -18,7 +18,9 @@ use brevity_core::manifest::Manifest;
 
 use crate::client::{default_grpc_url_from_api, is_agent_token, ApiClient, CliConfig};
 use crate::wizard::{run_login, run_machine_setup, LoginOpts, MachineSetupOpts};
-use brevity_cli::machine::{attach, client_exec, client_screen, client_tunnel, daemon, service};
+use brevity_cli::machine::{
+    attach, browser_ext, browser_host, client_exec, client_screen, client_tunnel, daemon, service,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "brevity", about = "Brevity system of records CLI")]
@@ -267,6 +269,12 @@ enum MachineAction {
         #[arg(long, default_value_t = 0)]
         wait: u64,
     },
+    BrowserExt {
+        #[command(subcommand)]
+        action: MachineBrowserExtAction,
+    },
+    #[command(hide = true)]
+    BrowserHost,
     Screen {
         #[command(subcommand)]
         action: MachineScreenAction,
@@ -293,6 +301,26 @@ enum MachineAction {
         tenant: Option<String>,
         #[arg(long, default_value_t = 0)]
         wait: u64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineBrowserExtAction {
+    Install {
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(long = "browser-dir")]
+        browser_dirs: Vec<PathBuf>,
+    },
+    Uninstall {
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        #[arg(long = "browser-dir")]
+        browser_dirs: Vec<PathBuf>,
+    },
+    Status {
+        #[arg(long)]
+        dir: Option<PathBuf>,
     },
 }
 
@@ -1875,6 +1903,23 @@ async fn main() -> Result<()> {
                 );
                 let _ = tokio::signal::ctrl_c().await;
                 handle.task.abort();
+            }
+            MachineAction::BrowserExt { action } => match action {
+                MachineBrowserExtAction::Install { dir, browser_dirs } => {
+                    let resp = browser_ext::install(dir, browser_dirs)?;
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                }
+                MachineBrowserExtAction::Uninstall { dir, browser_dirs } => {
+                    let resp = browser_ext::uninstall(dir, browser_dirs)?;
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                }
+                MachineBrowserExtAction::Status { dir } => {
+                    let resp = browser_ext::status(dir).await?;
+                    println!("{}", serde_json::to_string_pretty(&resp)?);
+                }
+            },
+            MachineAction::BrowserHost => {
+                browser_host::run_browser_host().await?;
             }
             MachineAction::Screen { action } => {
                 let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
