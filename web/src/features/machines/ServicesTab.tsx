@@ -7,6 +7,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/lib/toast";
 import {
   ensureBrowserApi,
+  parseConnectedBrowsers,
   type BrowserEnsureResponse,
   type MachineDetailResponse,
 } from "./api";
@@ -20,29 +21,34 @@ export function ServicesTab({
 }) {
   const toast = useToast();
   const [headless, setHeadless] = useState(false);
+  const [selectedBrowser, setSelectedBrowser] = useState<string>("");
   const [ensuring, setEnsuring] = useState(false);
   const [browserState, setBrowserState] = useState<BrowserEnsureResponse | null>(null);
 
   const online = detail.status === "online";
   const hasBrowser = detail.services.some((s) => s.name === "cdp" && s.builtin);
+  const connectedBrowsers = parseConnectedBrowsers(detail.system_info);
   const serviceFlags = detail.services.map((s) => `--services ${s.name}`).join(" ");
   const attachCmd = `brevity machine attach ${detail.slug} --mount /tmp/${detail.slug} ${serviceFlags} --lease 300`.replace(
     /\s+/g,
     " ",
   );
-  const browserCmd = `brevity machine browser ${detail.slug} --local-port 9222`;
+  const browserCmd = selectedBrowser
+    ? `brevity machine browser ${detail.slug} --browser ${selectedBrowser} --local-port 9222`
+    : `brevity machine browser ${detail.slug} --local-port 9222`;
 
   const copyText = (text: string, label: string) => {
     void navigator.clipboard?.writeText(text);
     toast.push(`Copied ${label}`);
   };
 
-  const handleEnsureBrowser = async () => {
+  const handleEnsureBrowser = async (browserLabel?: string) => {
+    const target = browserLabel ?? (selectedBrowser || undefined);
     setEnsuring(true);
     try {
-      const res = await ensureBrowserApi(tenant, detail.slug, headless);
+      const res = await ensureBrowserApi(tenant, detail.slug, headless, target);
       setBrowserState(res);
-      toast.push(`Browser CDP ready on port ${res.remote_port}`);
+      toast.push(`Browser CDP ready (${res.browser})`);
     } catch (err) {
       toast.push(err instanceof Error ? err.message : "Browser ensure failed", "error");
     } finally {
@@ -108,7 +114,7 @@ export function ServicesTab({
               <span>Browser CDP session</span>
             </div>
             <p className="text-fg-secondary">
-              Attach to a running Chromium/Brave instance or launch one on{" "}
+              Connect via the Brevity browser extension or CDP on{" "}
               <code className="font-mono">{detail.slug}</code>.
             </p>
           </div>
@@ -132,6 +138,77 @@ export function ServicesTab({
           </div>
         </div>
 
+        {hasBrowser && connectedBrowsers.length > 0 && (
+          <div className="flex flex-col gap-2">
+            <div className="text-[11px] font-medium text-fg-muted">
+              Connected extension browsers ({connectedBrowsers.length})
+            </div>
+            <div className="divide-y divide-line-subtle rounded-[6px] border border-line bg-raised">
+              {connectedBrowsers.map((br) => {
+                const cmd = `brevity machine browser ${detail.slug} --browser ${br.label} --local-port 9222`;
+                const isSelected = selectedBrowser === br.label;
+                return (
+                  <div
+                    key={br.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedBrowser(isSelected ? "" : br.label)}
+                        className="font-mono font-semibold text-fg hover:underline"
+                      >
+                        {br.label}
+                      </button>
+                      <span className="text-fg-secondary">{br.browser}</span>
+                      {br.is_default && <Badge variant="brand">default</Badge>}
+                      {br.paused ? (
+                        <Badge variant="neutral">paused</Badge>
+                      ) : (
+                        <Badge variant="ok">connected</Badge>
+                      )}
+                      {br.attached_tabs > 0 && (
+                        <Badge variant="neutral">{br.attached_tabs} tabs</Badge>
+                      )}
+                      {isSelected && <Badge variant="brand">selected</Badge>}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        disabled={!online || br.paused || ensuring}
+                        onClick={() => {
+                          setSelectedBrowser(br.label);
+                          void handleEnsureBrowser(br.label);
+                        }}
+                      >
+                        Ensure
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Copy browser command"
+                        onClick={() => copyText(cmd, "browser command")}
+                      >
+                        <Copy />
+                      </Button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {hasBrowser && connectedBrowsers.length === 0 && (
+          <div className="rounded-[6px] border border-line bg-raised px-3 py-2 text-fg-muted">
+            No browser extension connected yet. Run{" "}
+            <code className="font-mono">brevity machine browser-ext install</code> on{" "}
+            <code className="font-mono">{detail.slug}</code> and load{" "}
+            <code className="font-mono">~/.brevity/extension</code> in Brave or Chrome.
+          </div>
+        )}
+
         {!hasBrowser && (
           <div className="rounded-[6px] border border-line bg-raised px-3 py-2 text-fg-muted">
             The <code className="font-mono">browser</code> capability is disabled in{" "}
@@ -142,8 +219,9 @@ export function ServicesTab({
         {browserState && (
           <div className="flex flex-col gap-2 rounded-[6px] border border-ok-border bg-ok-subtle p-3 font-mono text-[11px]">
             <div>
-              status: {browserState.cdp_ready ? "ready" : "starting"} · browser:{" "}
-              {browserState.browser} · remote port: {browserState.remote_port}
+              status: {browserState.cdp_ready ? "ready" : "starting"} · mode:{" "}
+              {browserState.mode ?? "cdp"} · browser: {browserState.browser} · remote port:{" "}
+              {browserState.remote_port}
             </div>
             <div className="flex items-center justify-between gap-2">
               <code className="truncate">{browserCmd}</code>

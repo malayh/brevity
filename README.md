@@ -70,7 +70,7 @@ See [docs/how-to.md](docs/how-to.md) for full task guides:
 - [Create the First Tenant, User, and CLI Login](docs/how-to.md#create-the-first-tenant-user-and-cli-login) — bootstrap a tenant and `owner` user, install `brevity`, and log in once with a non-expiring personal CLI token.
 - [Connect and Manage a Machine](docs/how-to.md#connect-and-manage-a-machine) — personal PC wizard, headless Linux servers, ephemeral worker pools, temporary pause, upgrades, and revoke.
 - [Give a Container Full Access to Files, Blobs, Database, and Machines](docs/how-to.md#give-a-container-full-access-to-files-blobs-database-and-machines) — mint a scoped token, mount files with FUSE, and wire DB, S3, and machines.
-- [Control a Running Browser Over CDP](docs/how-to.md#control-a-running-browser-over-cdp) — attach to an already-running Brave or Chrome (`136+` `DevToolsActivePort`), run an isolated browser profile, and coordinate with leases.
+- [Control a Running Browser Over CDP](docs/how-to.md#control-a-running-browser-over-cdp) — install the Brevity browser extension for Playwright and `agent-browser` (zero Allow modals, Pause switch), or use an isolated profile.
 - [Expose Local Services and Desktop VNC](docs/how-to.md#expose-local-services-and-desktop-vnc) — tunnel Ollama, dev servers, or Unix sockets, and access VNC screen and clipboard.
 - [Create and Evolve an App with Manifests](docs/how-to.md#create-and-evolve-an-app-with-manifests) — write a `.brevity` manifest, apply incremental migrations, and manage records in the Tenant Web UI.
 - [Recover From Agent Mistakes](docs/how-to.md#recover-from-agent-mistakes) — revoke a token immediately, inspect the audit log, stage Point-in-Time Recovery, and promote to live.

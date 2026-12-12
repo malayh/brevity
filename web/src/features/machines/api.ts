@@ -85,11 +85,42 @@ export interface ScreenInfoView {
   control_enabled: boolean;
 }
 
+export interface ConnectedBrowserView {
+  id: string;
+  label: string;
+  browser: string;
+  mode: string;
+  is_default: boolean;
+  paused: boolean;
+  attached_tabs: number;
+}
+
 export interface BrowserEnsureResponse {
   service: string;
   remote_port: number;
   browser: string;
   cdp_ready: boolean;
+  browser_id?: string | null;
+  mode?: string | null;
+}
+
+export function parseConnectedBrowsers(
+  systemInfo: Record<string, unknown>,
+): ConnectedBrowserView[] {
+  const raw = systemInfo?.browsers;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === "object")
+    .map((item) => ({
+      id: String(item.id ?? ""),
+      label: String(item.label ?? ""),
+      browser: String(item.browser ?? "Chromium"),
+      mode: String(item.mode ?? "extension"),
+      is_default: Boolean(item.is_default),
+      paused: Boolean(item.paused),
+      attached_tabs: Number(item.attached_tabs ?? 0),
+    }))
+    .filter((b) => b.id.length > 0);
 }
 
 export async function listMachinesApi(tenant: string) {
@@ -182,13 +213,17 @@ export async function ensureBrowserApi(
   tenant: string,
   slug: string,
   headlessOverride?: boolean,
+  browser?: string,
 ) {
+  const body: Record<string, unknown> = {};
+  if (headlessOverride !== undefined) body.headless_override = headlessOverride;
+  if (browser && browser.trim().length > 0) body.browser = browser.trim();
   const { data } = await apiRequest<BrowserEnsureResponse>(
     `/v1/machines/${encodeURIComponent(slug)}/browser/ensure`,
     {
       method: "POST",
       query: { tenant },
-      body: headlessOverride === undefined ? {} : { headless_override: headlessOverride },
+      body,
     },
   );
   return data;

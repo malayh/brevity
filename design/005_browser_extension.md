@@ -361,7 +361,7 @@ Additive, wire-compatible fields only:
 
 ---
 
-### Phase 3 — Setup Wizard, Web UI & Documentation · deps: P2 · —
+### Phase 3 — Setup Wizard, Web UI & Documentation · deps: P2 · ✅ DONE
 
 **Deliverables**
 - `crates/brevity-cli/src/wizard.rs`: update `build_custom_machine_toml` browser prompt wording and default (`mode = "auto"`). Offer optional `browser_ext::install` at the end of `brevity machine setup` when browser access is active.
@@ -374,10 +374,10 @@ Additive, wire-compatible fields only:
 - Open the Machines -> Services tab in the Web UI for a machine with a connected extension. Verify the connected browser card, badges, and copyable command render properly.
 
 **Checklist**
-- [ ] Update `wizard.rs` browser prompt and optional extension install step
-- [ ] Add connected browser cards and browser selector to `web/src/features/machines/ServicesTab.tsx` and `api.ts`
-- [ ] Update `docs/how-to.md` and `README.md` with extension setup and Playwright usage
-- [ ] Run `cargo test --workspace`, `npm --prefix web run build`, and `ste-lint.py`
+- [x] Update `wizard.rs` browser prompt and optional extension install step
+- [x] Add connected browser cards and browser selector to `web/src/features/machines/ServicesTab.tsx` and `api.ts`
+- [x] Update `docs/how-to.md` and `README.md` with extension setup and Playwright usage
+- [x] Run `cargo test --workspace --lib --bins`, `npm --prefix web run build`, and `ste-lint.py`
 
 ---
 

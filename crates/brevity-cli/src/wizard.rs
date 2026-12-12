@@ -6,7 +6,7 @@ use anyhow::{anyhow, Result};
 use reqwest::Method;
 use serde_json::{json, Value};
 
-use brevity_cli::machine::{daemon, service};
+use brevity_cli::machine::{browser_ext, daemon, service};
 use brevity_core::auth::AppScope;
 use brevity_core::ids::MachineSlug;
 use brevity_core::machine_config::{MachinePolicy, MachinePreset};
@@ -505,6 +505,15 @@ pub async fn run_machine_setup(opts: MachineSetupOpts) -> Result<Value> {
         None
     };
 
+    let install_ext = policy.browser.enabled
+        && interactive
+        && prompt_yes_no("Install Brevity browser extension manifests now?", true)?;
+    let browser_ext_result = if install_ext {
+        Some(browser_ext::install(None, Vec::new())?)
+    } else {
+        None
+    };
+
     Ok(json!({
         "status": "ready",
         "machine": creds.slug,
@@ -515,6 +524,7 @@ pub async fn run_machine_setup(opts: MachineSetupOpts) -> Result<Value> {
         "credentials_file": policy.credentials_file.display().to_string(),
         "capabilities": summary.get("offered_capabilities"),
         "service": service_result,
+        "browser_extension": browser_ext_result,
     }))
 }
 
@@ -540,7 +550,7 @@ fn build_custom_machine_toml(
 
     let exec_enabled = prompt_yes_no("Enable command execution and interactive PTY shell?", true)?;
     let net_enabled = prompt_yes_no("Enable local TCP/Unix service tunnels?", true)?;
-    let browser_enabled = prompt_yes_no("Enable remote Chrome DevTools (browser CDP)?", false)?;
+    let browser_enabled = prompt_yes_no("Enable browser control (Brevity extension / CDP)?", false)?;
     let screen_enabled = prompt_yes_no("Enable desktop screen / VNC?", false)?;
     let screen_control = if screen_enabled {
         prompt_yes_no("Allow keyboard/mouse control on screen?", false)?
@@ -570,7 +580,7 @@ fn build_custom_machine_toml(
         out.push_str("\n[net]\nenabled = true\nallow_arbitrary_loopback = true\n");
     }
     if browser_enabled {
-        out.push_str("\n[browser]\nenabled = true\nmode = \"attach_or_launch\"\n");
+        out.push_str("\n[browser]\nenabled = true\nmode = \"auto\"\n");
     }
     if screen_enabled {
         out.push_str(&format!(

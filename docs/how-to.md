@@ -464,42 +464,59 @@ brevity mount /tmp/remote-box --machine build-box
 
 ## Control a Running Browser Over CDP
 
-Brevity exposes a machine browser over Chrome DevTools Protocol (CDP) through the reverse tunnel with no open inbound ports.
+Brevity exposes a machine browser over Chrome DevTools Protocol (CDP) through the reverse tunnel with zero open inbound ports.
 
-### Option A: Attach to Your Already-Running Brave or Chrome (`136+`)
+### Option A: Install the Brevity Browser Extension (Recommended)
 
-Chromium `136+` blocks `--remote-debugging-port` on default user profiles. Use the built-in remote debugging toggle to keep your open tabs and logins without restarting:
+The Brevity Manifest V3 extension connects your browser to `brevity machine daemon` via Chrome Native Messaging. After one-time setup, Playwright, `agent-browser`, and Chrome DevTools MCP connect repeatedly with zero "Allow remote debugging" modals.
 
-1. In Brave or Chrome, open `brave://inspect/#remote-debugging` (or `chrome://inspect/#remote-debugging`).
-2. Enable **Allow remote debugging for this browser instance**.
-3. On the agent side (with an agent token holding `machine:tunnel`), start the CDP proxy:
+1. On your enrolled machine, install the extension files and Native Messaging manifests:
+   ```bash
+   brevity machine browser-ext install
+   ```
+2. Open `brave://extensions` (or `chrome://extensions`) in the browser profile you want agents to control.
+3. Enable **Developer mode**, click **Load unpacked**, and select `~/.brevity/extension`.
+4. Click the Brevity toolbar icon and verify the status shows **Connected**. You can also verify from the terminal:
+   ```bash
+   brevity machine browser-ext status
+   brevity machine browser my-laptop --list
+   ```
+5. On the agent side (with an agent token holding `machine:tunnel`), start the local CDP proxy:
    ```bash
    brevity machine browser my-laptop --local-port 19222
    ```
-4. Brevity auto-discovers `DevToolsActivePort`, opens the encrypted tunnel, and prints JSON containing `ws_url`:
-   ```json
-   {
-     "browser": "brave (DevToolsActivePort)",
-     "http_url": "http://127.0.0.1:19222",
-     "local_port": 19222,
-     "remote_port": 9222,
-     "ws_url": "ws://127.0.0.1:19222/devtools/browser/..."
-   }
+6. Connect Playwright or `agent-browser` directly to `http://127.0.0.1:19222`:
+   ```javascript
+   import { chromium } from "playwright";
+   const browser = await chromium.connectOverCDP("http://127.0.0.1:19222");
+   const page = await browser.contexts()[0].newPage();
+   await page.goto("https://example.com");
+   await page.close();
+   await browser.close();
    ```
-5. Connect Playwright, `agent-browser`, or any CDP client to `ws_url` and click **Allow** on the browser confirmation dialog.
 
-### Option B: Start an Isolated Brevity-Managed Browser
+Agent-created tabs appear inside a blue **Brevity** tab group. When the last CDP client closes, the extension detaches `chrome.debugger` automatically and clears the browser debugging banner.
 
-To keep agent browsing separate from your main profile, configure `[browser]` in `~/.brevity/machine.toml` and reload:
+#### Multiple Browsers, Profiles, and the Pause Switch
+
+- Install the extension in your everyday profile to reuse existing logins, or create a separate browser profile and load it only there.
+- If you install the extension in multiple browsers or profiles, edit each **Browser label** in the extension popup (for example `brave-personal` or `chrome-work`). Optionally select **Set as default browser**.
+- Agents select a specific browser with `brevity machine browser my-laptop --browser brave-work --local-port 19222`.
+- Toggle **Pause agent access** in the extension popup at any time. Pausing detaches all active tabs immediately and returns `503 browser_paused` until you resume.
+- If you run Brave or Chrome inside Flatpak on Linux, grant host-spawn permission (`flatpak override --user --talk-name=org.freedesktop.Flatpak <app-id>`) and place a `flatpak-spawn --host` wrapper inside the Flatpak `NativeMessagingHosts` directory.
+
+### Option B: Start an Isolated Headless or Profile-Managed Browser
+
+On headless Linux servers (or when you prefer no extension), configure `[browser]` in `~/.brevity/machine.toml` with `mode = "launch"` and reload:
 
 ```toml
 [browser]
 enabled = true
-mode = "attach_or_launch"
+mode = "launch"
 cdp_port = 9222
 binary = "brave"
 profile_dir = "~/.brevity/browser-profile"
-headless = false
+headless = true
 ```
 
 ```bash
@@ -507,7 +524,7 @@ brevity machine reload
 brevity machine browser my-laptop --local-port 9222
 ```
 
-When no browser is listening on port `9222`, the daemon starts Brave with `~/.brevity/browser-profile` and exposes standard `http://127.0.0.1:9222/json/version` and `ws_url`.
+The daemon starts Chromium or Brave with `~/.brevity/browser-profile` and exposes standard `http://127.0.0.1:9222/json/version` and `ws_url`.
 
 ### Coordinate Multiple Agents With a Browser Lease
 
