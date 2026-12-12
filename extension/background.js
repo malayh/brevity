@@ -7,6 +7,7 @@ const ATTACH_TIMEOUT_MS = 1500;
 const BREVITY_GROUP_TITLE = "Brevity";
 
 let port = null;
+let connecting = false;
 let reconnectTimer = null;
 let reconnectDelayMs = 1000;
 let chunkSeq = 0;
@@ -31,6 +32,7 @@ const state = {
   paused: false,
   daemonConnected: false,
   machineSlug: "",
+  lastError: "",
 };
 
 function sleep(ms) {
@@ -884,6 +886,7 @@ function handleMessage(msg) {
   if (msg.t === "welcome") {
     state.daemonConnected = true;
     state.machineSlug = msg.machine_slug || "";
+    state.lastError = "";
     if (msg.assigned_label) {
       state.assignedLabel = msg.assigned_label;
     }
@@ -1043,22 +1046,28 @@ function scheduleReconnect() {
 }
 
 async function connectNative() {
-  if (!state.instanceId) {
-    await initState();
-  }
-  if (port) {
+  if (port || connecting) {
     return;
   }
+  connecting = true;
   try {
+    if (!state.instanceId) {
+      await initState();
+    }
+    if (port) {
+      return;
+    }
     const nextPort = chrome.runtime.connectNative(NATIVE_HOST);
     port = nextPort;
     nextPort.onMessage.addListener((msg) => handleMessage(msg));
     nextPort.onDisconnect.addListener(() => {
+      const errMsg = chrome.runtime.lastError ? chrome.runtime.lastError.message : "";
       if (port === nextPort) {
         port = null;
       }
       state.daemonConnected = false;
       state.machineSlug = "";
+      state.lastError = errMsg || "";
       void detachAllTabs();
       clientAutoAttach.clear();
       clientDiscover.clear();
@@ -1066,11 +1075,14 @@ async function connectNative() {
       scheduleReconnect();
     });
     sendHello();
-  } catch (_) {
+  } catch (err) {
     port = null;
     state.daemonConnected = false;
+    state.lastError = String(err && err.message ? err.message : err);
     updateBadge();
     scheduleReconnect();
+  } finally {
+    connecting = false;
   }
 }
 
@@ -1111,6 +1123,7 @@ chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
         browserName: state.browserName,
         isDefault: state.isDefault,
         paused: state.paused,
+        lastError: state.lastError,
         attachedTabs: attachedTabsSummary(),
       });
       return;

@@ -278,7 +278,10 @@ enum MachineAction {
         action: MachineBrowserExtAction,
     },
     #[command(hide = true)]
-    BrowserHost,
+    BrowserHost {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        _args: Vec<String>,
+    },
     Screen {
         #[command(subcommand)]
         action: MachineScreenAction,
@@ -1947,7 +1950,7 @@ async fn main() -> Result<()> {
                     println!("{}", serde_json::to_string_pretty(&resp)?);
                 }
             },
-            MachineAction::BrowserHost => {
+            MachineAction::BrowserHost { .. } => {
                 browser_host::run_browser_host().await?;
             }
             MachineAction::Screen { action } => {

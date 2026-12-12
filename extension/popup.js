@@ -31,7 +31,9 @@ function render(st) {
   }
 
   const labelText = st.assignedLabel && st.assignedLabel !== st.label ? `${st.label} -> ${st.assignedLabel}` : st.label;
-  browserMeta.textContent = `${st.browserName || "Chromium"} · ${labelText || ""}`;
+  browserMeta.textContent = st.lastError && !st.daemonConnected
+    ? `${st.browserName || "Chromium"} · ${st.lastError}`
+    : `${st.browserName || "Chromium"} · ${labelText || ""}`;
   pauseToggle.checked = Boolean(st.paused);
   if (document.activeElement !== labelInput) {
     labelInput.value = st.label || "";

@@ -124,7 +124,7 @@ pub fn install(ext_dir_override: Option<PathBuf>, browser_dirs: Vec<PathBuf>) ->
     }
     let exe = std::env::current_exe()?;
     let escaped_exe = exe.display().to_string().replace('"', "\\\"");
-    let wrapper_content = format!("#!/bin/sh\nexec \"{escaped_exe}\" machine browser-host \"$@\"\n");
+    let wrapper_content = format!("#!/bin/sh\nexec \"{escaped_exe}\" machine browser-host\n");
     fs::write(&wrapper, wrapper_content)?;
     #[cfg(unix)]
     {
