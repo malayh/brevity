@@ -208,6 +208,7 @@ impl AttachSession {
                     opts.wait,
                     0,
                     None,
+                    None,
                 )
                 .await
                 {
@@ -216,6 +217,8 @@ impl AttachSession {
                             svc_name,
                             json!({
                                 "protocol": "cdp",
+                                "mode": handle.mode,
+                                "browser_id": handle.browser_id,
                                 "local_addr": format!("127.0.0.1:{}", handle.local_port),
                                 "http_url": handle.http_url,
                                 "ws_url": handle.ws_url,

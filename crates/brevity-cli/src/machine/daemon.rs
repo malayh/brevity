@@ -495,6 +495,7 @@ async fn connect_once(
                             let runtime = exec_runtime.clone();
                             let fs_disp = fs_dispatcher.clone();
                             let browser = browser_mgr.clone();
+                            let bridge_clone = browser_bridge.clone();
                             let cancels = active_cancels.clone();
                             let (cancel_tx, cancel_rx) = oneshot::channel();
                             cancels.lock().unwrap().insert(stream_id, cancel_tx);
@@ -514,7 +515,12 @@ async fn connect_once(
                                     }
                                     Some(unary_request::Payload::BrowserEnsure(br_req)) => {
                                         browser
-                                            .handle_ensure(&policy_snapshot, stream_id, br_req)
+                                            .handle_ensure(
+                                                &policy_snapshot,
+                                                &bridge_clone,
+                                                stream_id,
+                                                br_req,
+                                            )
                                             .await
                                     }
                                     Some(unary_request::Payload::ScreenInfo(_)) => {
@@ -622,6 +628,7 @@ async fn connect_once(
                             let policy_snapshot = policy_lock.read().unwrap().clone();
                             let tx_out = tx.clone();
                             let runtime = exec_runtime.clone();
+                            let bridge_clone = browser_bridge.clone();
                             let streams_map = active_streams.clone();
                             let (in_tx, in_rx) = mpsc::channel::<DaemonStreamInput>(64);
                             streams_map.lock().unwrap().insert(stream_id, in_tx);
@@ -653,6 +660,7 @@ async fn connect_once(
                                     Some(stream_open::Target::Tunnel(tun)) => {
                                         handle_tunnel_stream(
                                             policy_snapshot,
+                                            bridge_clone,
                                             stream_id,
                                             open.initial_window_bytes,
                                             tun,

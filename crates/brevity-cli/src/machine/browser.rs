@@ -11,6 +11,8 @@ use brevity_proto::machine::{
     unary_response, BrowserEnsureRequest, BrowserEnsureResponse, RpcError, UnaryResponse,
 };
 
+use crate::machine::browser_bridge::BrowserBridge;
+
 #[derive(Clone, Default)]
 pub struct BrowserManager {
     child: Arc<Mutex<Option<Child>>>,
@@ -30,10 +32,11 @@ impl BrowserManager {
     pub async fn handle_ensure(
         &self,
         policy: &MachinePolicy,
+        bridge: &BrowserBridge,
         stream_id: u64,
         req: BrowserEnsureRequest,
     ) -> UnaryResponse {
-        match self.ensure_inner(policy, req).await {
+        match self.ensure_inner(policy, bridge, req).await {
             Ok(reply) => UnaryResponse {
                 stream_id,
                 result: Some(unary_response::Result::BrowserReply(reply)),
@@ -48,6 +51,7 @@ impl BrowserManager {
     async fn ensure_inner(
         &self,
         policy: &MachinePolicy,
+        bridge: &BrowserBridge,
         req: BrowserEnsureRequest,
     ) -> Result<BrowserEnsureResponse, RpcError> {
         if !policy.browser.enabled {
@@ -58,12 +62,17 @@ impl BrowserManager {
             ));
         }
 
-        if policy.browser.mode == BrowserMode::Extension {
-            return Err(rpc_err(
-                503,
-                "browser_extension_not_connected",
-                "no Brevity browser extension is connected (run `brevity machine browser-ext install` and load ~/.brevity/extension)".to_owned(),
-            ));
+        let selector = (!req.browser.trim().is_empty()).then_some(req.browser.as_str());
+        if let Some(snap) = bridge.resolve(selector, policy.browser.mode)? {
+            return Ok(BrowserEnsureResponse {
+                service: "cdp".to_owned(),
+                remote_port: policy.browser.cdp_port as u32,
+                browser: format!("{} (extension: {})", snap.browser, snap.label),
+                cdp_ready: true,
+                ws_path: format!("/devtools/browser/{}", snap.id),
+                browser_id: snap.id,
+                mode: "extension".to_owned(),
+            });
         }
 
         let port = policy.browser.cdp_port;

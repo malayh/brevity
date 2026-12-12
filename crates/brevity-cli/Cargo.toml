@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 base64.workspace = true
 brevity-core = { path = "../brevity-core" }
 brevity-proto = { path = "../brevity-proto" }

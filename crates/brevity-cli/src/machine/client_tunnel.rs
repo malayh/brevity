@@ -113,11 +113,14 @@ pub struct BrowserProxyHandle {
     pub local_port: u16,
     pub remote_port: u16,
     pub browser: String,
+    pub browser_id: Option<String>,
+    pub mode: String,
     pub http_url: String,
     pub ws_url: Option<String>,
     pub task: JoinHandle<()>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub async fn start_browser_proxy(
     base_url: &str,
     token: &str,
@@ -126,6 +129,7 @@ pub async fn start_browser_proxy(
     wait: u64,
     local_port: u16,
     headless_override: Option<bool>,
+    browser: Option<&str>,
 ) -> Result<BrowserProxyHandle> {
     let mut qs = Vec::new();
     if let Some(t) = tenant {
@@ -151,7 +155,10 @@ pub async fn start_browser_proxy(
     let resp = client
         .post(&ensure_url)
         .bearer_auth(token)
-        .json(&json!({ "headless_override": headless_override }))
+        .json(&json!({
+            "headless_override": headless_override,
+            "browser": browser,
+        }))
         .send()
         .await?;
     if !resp.status().is_success() {
@@ -163,13 +170,25 @@ pub async fn start_browser_proxy(
     let remote_port = ensured["remote_port"]
         .as_u64()
         .ok_or_else(|| anyhow!("missing remote_port"))? as u16;
-    let browser = ensured["browser"].as_str().unwrap_or("chromium").to_owned();
+    let browser_name = ensured["browser"].as_str().unwrap_or("chromium").to_owned();
+    let browser_id = ensured["browser_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let mode = ensured["mode"].as_str().unwrap_or("cdp").to_owned();
     let ensured_ws_path = ensured["ws_path"]
         .as_str()
         .filter(|s| !s.is_empty())
         .map(ToOwned::to_owned);
 
-    let ws_tunnel_url = build_tunnel_ws_url(base_url, machine, tenant, wait, Some("cdp"), None)?;
+    let ws_tunnel_url = build_tunnel_ws_url(
+        base_url,
+        machine,
+        tenant,
+        wait,
+        Some("cdp"),
+        browser_id.as_deref(),
+    )?;
     let listener = TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], local_port))).await?;
     let actual_local_port = listener.local_addr()?.port();
     let tok = token.to_owned();
@@ -214,7 +233,9 @@ pub async fn start_browser_proxy(
     Ok(BrowserProxyHandle {
         local_port: actual_local_port,
         remote_port,
-        browser,
+        browser: browser_name,
+        browser_id,
+        mode,
         http_url,
         ws_url: resolved_ws,
         task,

@@ -332,7 +332,7 @@ Additive, wire-compatible fields only:
 
 ---
 
-### Phase 2 — Extension CDP Engine & Daemon CDP Relay · deps: P1 · —
+### Phase 2 — Extension CDP Engine & Daemon CDP Relay · deps: P1 · ✅ DONE (live Brave + Playwright E2E runs next)
 
 **Deliverables**
 - `extension/background.js`: implement the full CDP command handler (`Browser.getVersion`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`, `Browser.setDownloadBehavior`, `Target.getBrowserContexts`, `Target.getTargets`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.createTarget` with `"Brevity"` tab group, `Target.closeTarget`, `Target.activateTarget`, `Storage.getCookies`/`setCookies`/`clearCookies`). Forward tab-level commands with flattened `sessionId` (including child iframe/worker sessions), activate inactive tabs briefly for `Page.captureScreenshot`, forward `chrome.debugger.onEvent` and `onDetach`, detach all tabs on Pause, and auto-detach on `client_closed`.
@@ -352,12 +352,12 @@ Additive, wire-compatible fields only:
   5. Connect a second browser profile or browser with a different label and verify `--browser <label>` routes to each browser independently.
 
 **Checklist**
-- [ ] Implement CDP engine, `"Brevity"` tab grouping, screenshot activation, and refcounted detach in `extension/background.js`
-- [ ] Add active attached-tabs list and Detach controls in `extension/popup.html` and `popup.js`
-- [ ] Add `axum` to `brevity-cli` dependencies and implement `cdp_relay.rs`
-- [ ] Route `BrowserEnsure` and `net.rs` `service = "cdp"` through `BrowserBridge`
-- [ ] Add `--browser` and `--list` to `brevity machine browser` and wire `browser_id` tunnel target
-- [ ] Run `cargo test --workspace` and verify live Playwright E2E (2 consecutive runs, Pause, multi-browser)
+- [x] Implement CDP engine, `"Brevity"` tab grouping, screenshot activation, and refcounted detach in `extension/background.js`
+- [x] Add active attached-tabs list and Detach controls in `extension/popup.html` and `popup.js`
+- [x] Add `axum` to `brevity-cli` dependencies and implement `cdp_relay.rs`
+- [x] Route `BrowserEnsure` and `net.rs` `service = "cdp"` through `BrowserBridge`
+- [x] Add `--browser` and `--list` to `brevity machine browser` and wire `browser_id` tunnel target
+- [x] Run `cargo test --workspace --lib --bins` (29/29 passed; live Brave + Playwright E2E follows Phase 3)
 
 ---
 

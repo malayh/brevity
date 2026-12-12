@@ -3,6 +3,7 @@ pub mod browser;
 pub mod browser_bridge;
 pub mod browser_ext;
 pub mod browser_host;
+pub mod cdp_relay;
 pub mod client_exec;
 pub mod client_screen;
 pub mod client_tunnel;

@@ -12,6 +12,7 @@ use brevity_proto::machine::{
     machine_frame, MachineFrame, RpcError, StreamClose, StreamData, StreamOpened, TunnelOpen,
 };
 
+use crate::machine::browser_bridge::BrowserBridge;
 use crate::machine::exec::DaemonStreamInput;
 
 const CHUNK_SIZE: usize = 64 * 1024;
@@ -24,13 +25,14 @@ enum DialTarget {
 
 pub async fn handle_tunnel_stream(
     policy: MachinePolicy,
+    browser_bridge: BrowserBridge,
     stream_id: u64,
     initial_window: u32,
     req: TunnelOpen,
     rx: mpsc::Receiver<DaemonStreamInput>,
     tx: mpsc::Sender<MachineFrame>,
 ) {
-    let target = match resolve_tunnel_target(&policy, &req).await {
+    let target = match resolve_tunnel_target(&policy, &browser_bridge, &req).await {
         Ok(t) => t,
         Err(err) => {
             send_close(&tx, stream_id, Some(err)).await;
@@ -114,6 +116,7 @@ pub async fn handle_tunnel_stream(
 
 async fn resolve_tunnel_target(
     policy: &MachinePolicy,
+    browser_bridge: &BrowserBridge,
     req: &TunnelOpen,
 ) -> Result<DialTarget, RpcError> {
     let svc_name = req.service.trim();
@@ -125,6 +128,17 @@ async fn resolve_tunnel_target(
                     "browser_disabled",
                     "browser CDP is disabled in machine.toml".to_owned(),
                 ));
+            }
+            let selector = (!req.target.trim().is_empty()).then_some(req.target.as_str());
+            if let Some(snap) = browser_bridge.resolve(selector, policy.browser.mode)? {
+                let sock = browser_bridge.cdp_socket_for(&snap.id).ok_or_else(|| {
+                    rpc_err(
+                        503,
+                        "browser_relay_unavailable",
+                        format!("CDP relay socket not ready for browser '{}'", snap.label),
+                    )
+                })?;
+                return Ok(DialTarget::Unix(sock));
             }
             let port = if crate::machine::browser::probe_cdp(policy.browser.cdp_port)
                 .await

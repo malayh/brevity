@@ -260,6 +260,10 @@ enum MachineAction {
     },
     Browser {
         machine: String,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long, default_value_t = false)]
+        list: bool,
         #[arg(long, default_value_t = 9222)]
         local_port: u16,
         #[arg(long)]
@@ -1871,6 +1875,8 @@ async fn main() -> Result<()> {
             }
             MachineAction::Browser {
                 machine,
+                browser,
+                list,
                 local_port,
                 headless,
                 tenant,
@@ -1880,29 +1886,52 @@ async fn main() -> Result<()> {
                     anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
                 })?;
                 let tenant = effective_tenant(tenant);
-                let handle = client_tunnel::start_browser_proxy(
-                    &url,
-                    &tok,
-                    &machine,
-                    tenant.as_deref(),
-                    wait,
-                    local_port,
-                    headless,
-                )
-                .await?;
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "machine": machine,
-                        "browser": handle.browser,
-                        "local_port": handle.local_port,
-                        "remote_port": handle.remote_port,
-                        "http_url": handle.http_url,
-                        "ws_url": handle.ws_url,
-                    }))?
-                );
-                let _ = tokio::signal::ctrl_c().await;
-                handle.task.abort();
+                if list {
+                    let api = ApiClient::new(url.clone(), Some(tok))?;
+                    let mut path = format!("/v1/machines/{machine}");
+                    if let Some(ref t) = tenant {
+                        path.push_str(&format!("?tenant={t}"));
+                    }
+                    let info = api.request(Method::GET, &path, None, true).await?;
+                    let browsers = info
+                        .pointer("/system_info/browsers")
+                        .cloned()
+                        .unwrap_or_else(|| json!([]));
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "machine": machine,
+                            "browsers": browsers,
+                        }))?
+                    );
+                } else {
+                    let handle = client_tunnel::start_browser_proxy(
+                        &url,
+                        &tok,
+                        &machine,
+                        tenant.as_deref(),
+                        wait,
+                        local_port,
+                        headless,
+                        browser.as_deref(),
+                    )
+                    .await?;
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&json!({
+                            "machine": machine,
+                            "browser": handle.browser,
+                            "browser_id": handle.browser_id,
+                            "mode": handle.mode,
+                            "local_port": handle.local_port,
+                            "remote_port": handle.remote_port,
+                            "http_url": handle.http_url,
+                            "ws_url": handle.ws_url,
+                        }))?
+                    );
+                    let _ = tokio::signal::ctrl_c().await;
+                    handle.task.abort();
+                }
             }
             MachineAction::BrowserExt { action } => match action {
                 MachineBrowserExtAction::Install { dir, browser_dirs } => {

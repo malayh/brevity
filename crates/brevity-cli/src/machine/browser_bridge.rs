@@ -598,6 +598,13 @@ impl BrowserBridge {
         });
 
         let (browser_id, conn_seq, assigned_label) = self.register_hello(&first, out_tx.clone());
+        if let Ok(cdp_sock) = cdp_socket_path(&browser_id) {
+            if let Ok(abort) =
+                crate::machine::cdp_relay::start_cdp_relay(self.clone(), browser_id.clone(), cdp_sock.clone())
+            {
+                self.set_cdp_relay(&browser_id, cdp_sock, abort);
+            }
+        }
         let _ = out_tx
             .send(json!({
                 "t": "welcome",
