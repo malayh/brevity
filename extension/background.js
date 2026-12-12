@@ -5,6 +5,24 @@ const WATCHDOG_ALARM = "brevity-reconnect";
 const AUTO_ATTACH_CAP = 25;
 const ATTACH_TIMEOUT_MS = 1500;
 const BREVITY_GROUP_TITLE = "Brevity";
+const BROWSER_LEVEL_METHODS = new Set([
+  "Browser.getVersion",
+  "Browser.getWindowForTarget",
+  "Browser.setWindowBounds",
+  "Browser.setDownloadBehavior",
+  "Browser.grantPermissions",
+  "Browser.resetPermissions",
+  "Browser.cancelDownload",
+  "Browser.close",
+  "Target.getBrowserContexts",
+  "Target.getTargets",
+  "Target.createTarget",
+  "Target.closeTarget",
+  "Target.activateTarget",
+  "Storage.getCookies",
+  "Storage.setCookies",
+  "Storage.clearCookies",
+]);
 
 let port = null;
 let connecting = false;
@@ -379,6 +397,11 @@ async function attachTabForClient(tabId, clientId, tabHint) {
             autoAttach: true,
             waitForDebuggerOnStart: false,
             flatten: true,
+          });
+        } catch (_) {}
+        try {
+          await debuggerSendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", {
+            enabled: true,
           });
         } catch (_) {}
         updateBadge();
@@ -817,6 +840,14 @@ async function handleSessionCommand(clientId, sessionId, method, params) {
   }
   if (clientId) {
     entry.clients.add(clientId);
+  }
+
+  if (BROWSER_LEVEL_METHODS.has(method)) {
+    const forwarded = Object.assign({}, params || {});
+    if (method === "Browser.getWindowForTarget" && !forwarded.targetId) {
+      forwarded.targetId = tabTargetId(tabId);
+    }
+    return handleBrowserCommand(clientId, method, forwarded);
   }
 
   if (method === "Runtime.runIfWaitingForDebugger") {

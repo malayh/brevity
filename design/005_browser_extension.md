@@ -304,7 +304,7 @@ Additive, wire-compatible fields only:
 
 ## Implementation Phases
 
-### Phase 1 — Config, Proto, Native Bridge & Extension Installer · deps: none · ✅ DONE (live Brave check runs after Phase 2)
+### Phase 1 — Config, Proto, Native Bridge & Extension Installer · deps: none · ✅ DONE
 
 **Deliverables**
 - `crates/brevity-core/src/machine_config.rs`: add `BrowserMode::Auto` (default) and `BrowserMode::Extension`, update `resolve_browser`, add unit tests for parsing and defaults.
@@ -332,7 +332,11 @@ Additive, wire-compatible fields only:
 
 ---
 
-### Phase 2 — Extension CDP Engine & Daemon CDP Relay · deps: P1 · ✅ DONE (live Brave + Playwright E2E runs next)
+### Phase 2 — Extension CDP Engine & Daemon CDP Relay · deps: P1 · ✅ DONE
+
+**Post-build notes**
+- `attachTabForClient` enables `Emulation.setFocusEmulationEnabled({ enabled: true })` so `Input.dispatchKeyEvent` works on background tabs without stealing window focus.
+- `handleSessionCommand` forwards `Browser.*`, `Target.*`, and `Storage.*` cookie commands to `handleBrowserCommand` so clients sending `Browser.getVersion` on a page session succeed.
 
 **Deliverables**
 - `extension/background.js`: implement the full CDP command handler (`Browser.getVersion`, `Browser.getWindowForTarget`, `Browser.setWindowBounds`, `Browser.setDownloadBehavior`, `Target.getBrowserContexts`, `Target.getTargets`, `Target.setDiscoverTargets`, `Target.setAutoAttach`, `Target.attachToTarget`, `Target.detachFromTarget`, `Target.createTarget` with `"Brevity"` tab group, `Target.closeTarget`, `Target.activateTarget`, `Storage.getCookies`/`setCookies`/`clearCookies`). Forward tab-level commands with flattened `sessionId` (including child iframe/worker sessions), activate inactive tabs briefly for `Page.captureScreenshot`, forward `chrome.debugger.onEvent` and `onDetach`, detach all tabs on Pause, and auto-detach on `client_closed`.
