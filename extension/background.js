@@ -682,7 +682,10 @@ async function groupInBrevityTabGroup(tab) {
         groupId = groups[0].id;
       }
     }
-    const opts = groupId !== undefined ? { tabIds: [tab.id], groupId } : { tabIds: [tab.id] };
+    const opts =
+      groupId !== undefined
+        ? { tabIds: [tab.id], groupId }
+        : { tabIds: [tab.id], createProperties: { windowId: tab.windowId } };
     const finalGroupId = await chrome.tabs.group(opts);
     brevityGroupIds.set(tab.windowId, finalGroupId);
     await chrome.tabGroups.update(finalGroupId, { title: BREVITY_GROUP_TITLE, color: "blue" });
@@ -2157,6 +2160,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.windows.onRemoved.addListener((winId) => {
+  brevityGroupIds.delete(winId);
   if (winId === brevityWindowId) {
     brevityWindowId = null;
   }

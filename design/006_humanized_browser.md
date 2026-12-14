@@ -81,6 +81,7 @@ Implementers must account for these verified constraints:
 8. **Classic MV3 service worker loading:** [manifest.json](file:///home/malay/Code/brevity/extension/manifest.json#L19-L21) omits `"type": "module"`. Load `extension/humanize.js` at the top of `background.js` with `importScripts("humanize.js")` and attach exports to `globalThis.BrevityHumanize` (plus `module.exports` when `typeof module !== "undefined"`) so Node unit tests import the identical file.
 9. **Backward compatibility with older extension versions ([browser_bridge.rs:26-36](file:///home/malay/Code/brevity/crates/brevity-cli/src/machine/browser_bridge.rs#L26-L36)):** New settings fields (`humanize`, `dedicated_window`, `show_cursor`) on `BrowserSnapshot` must use `#[serde(default)]` so older `1.0.0` extensions still connect without parse errors.
 10. **Chrome `chrome.tabs.captureVisibleTab` permissions and rate limit:** `captureVisibleTab` requires `<all_urls>` host permission (already declared in `manifest.json:16-18`) and enforces Chrome's `MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND` (~2/s). If `captureVisibleTab` rejects due to rate limit or an inactive tab, use `chrome.debugger` `Page.captureScreenshot` instead.
+11. **`chrome.tabs.group` defaults to the focused window:** Calling `chrome.tabs.group({ tabIds: [tab.id] })` without `createProperties: { windowId: tab.windowId }` pulls a tab out of an unfocused dedicated Brevity window into the user's focused window. Always pass `createProperties: { windowId: tab.windowId }` when creating a new Brevity tab group.
 
 ---
 
@@ -417,7 +418,7 @@ Keep `brevity machine browser <machine>` unchanged. Add `MachineAction::Browse` 
 
 ---
 
-### Phase 3 — Claude-Style High-Level Actions (`Brevity.*`), API & `brevity machine browse` CLI · deps: P2 · CODE DONE, VERIFICATION PENDING
+### Phase 3 — Claude-Style High-Level Actions (`Brevity.*`), API & `brevity machine browse` CLI · deps: P2 · ✅ DONE
 
 **Deliverables**
 - `extension/read_page.js`: isolated-world DOM and ARIA extractor producing `{ url, title, viewport, scroll, elements, text, truncated }` and storing ref handles in an isolated-world `Map` (`e1`, `e2`, ...).
@@ -451,7 +452,7 @@ Keep `brevity machine browser <machine>` unchanged. Add `MachineAction::Browse` 
 - [x] Add `BrowserAction` proto messages, `brevityd` HTTP route, daemon handler, and 90-second `cdp_relay.rs` timeout
 - [x] Add `brevity machine browse` CLI commands without changing `brevity machine browser`
 - [x] Update `docs/how-to.md` and `README.md` and pass `ste-lint.py`
-- [ ] Run `cargo test --workspace`, `node --test`, and live read-only `x.com` verification
+- [x] Run `cargo test --workspace`, `node --test`, and live read-only `x.com` verification
 
 ---
 

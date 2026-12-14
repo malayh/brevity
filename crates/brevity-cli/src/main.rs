@@ -329,7 +329,8 @@ enum MachineBrowseAction {
     },
     Open {
         machine: String,
-        url: String,
+        #[arg(value_name = "TARGET_URL")]
+        target_url: String,
         #[arg(long)]
         wait_ms: Option<u64>,
         #[arg(long)]
@@ -352,7 +353,8 @@ enum MachineBrowseAction {
     },
     Navigate {
         machine: String,
-        url: String,
+        #[arg(value_name = "TARGET_URL")]
+        target_url: String,
         #[arg(long)]
         tab: Option<String>,
         #[arg(long)]
@@ -2156,7 +2158,7 @@ async fn main() -> Result<()> {
                     }
                     MachineBrowseAction::Open {
                         machine,
-                        url: target_url,
+                        target_url,
                         wait_ms,
                         browser,
                         tenant,
@@ -2209,7 +2211,7 @@ async fn main() -> Result<()> {
                     }
                     MachineBrowseAction::Navigate {
                         machine,
-                        url: target_url,
+                        target_url,
                         tab,
                         wait_ms,
                         browser,
@@ -2786,4 +2788,76 @@ fn resolve_machine_config_path(
         }
     }
     daemon::default_config_path()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browse_open_and_navigate_do_not_clobber_global_url() {
+        let parsed = Cli::try_parse_from([
+            "brevity",
+            "--url",
+            "https://api.example.com",
+            "machine",
+            "browse",
+            "open",
+            "g14",
+            "https://x.com/home",
+        ])
+        .unwrap();
+        assert_eq!(parsed.url.as_deref(), Some("https://api.example.com"));
+        match parsed.command {
+            Command::Machine {
+                action:
+                    MachineAction::Browse {
+                        action:
+                            MachineBrowseAction::Open {
+                                machine,
+                                target_url,
+                                ..
+                            },
+                    },
+            } => {
+                assert_eq!(machine, "g14");
+                assert_eq!(target_url, "https://x.com/home");
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+
+        let nav = Cli::try_parse_from([
+            "brevity",
+            "--url",
+            "https://api.example.com",
+            "machine",
+            "browse",
+            "navigate",
+            "g14",
+            "https://x.com/notifications",
+            "--tab",
+            "42",
+        ])
+        .unwrap();
+        assert_eq!(nav.url.as_deref(), Some("https://api.example.com"));
+        match nav.command {
+            Command::Machine {
+                action:
+                    MachineAction::Browse {
+                        action:
+                            MachineBrowseAction::Navigate {
+                                machine,
+                                target_url,
+                                tab,
+                                ..
+                            },
+                    },
+            } => {
+                assert_eq!(machine, "g14");
+                assert_eq!(target_url, "https://x.com/notifications");
+                assert_eq!(tab.as_deref(), Some("42"));
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
 }

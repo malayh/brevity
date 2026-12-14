@@ -308,7 +308,7 @@ async fn p_machines_net_tunnel_and_cdp_proxy_end_to_end() {
     assert_eq!(&ubuf[..un], b"hello-unix-tunnel");
     unix_tun.abort();
 
-    let browser_proxy = start_browser_proxy(&http_url, &tok_a, &slug, None, 0, 0, None)
+    let browser_proxy = start_browser_proxy(&http_url, &tok_a, &slug, None, 0, 0, None, None)
         .await
         .unwrap();
     assert_ne!(browser_proxy.local_port, browser_proxy.remote_port);

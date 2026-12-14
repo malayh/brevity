@@ -40,6 +40,9 @@ pub fn collect_system_info_with_browsers(browsers: &[BrowserSnapshot]) -> Value 
                 "is_default": b.is_default,
                 "paused": b.paused,
                 "attached_tabs": b.attached_tabs,
+                "humanize": b.humanize,
+                "dedicated_window": b.dedicated_window,
+                "show_cursor": b.show_cursor,
             })
         })
         .collect();
