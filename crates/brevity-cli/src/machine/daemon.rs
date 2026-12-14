@@ -523,6 +523,16 @@ async fn connect_once(
                                             )
                                             .await
                                     }
+                                    Some(unary_request::Payload::BrowserAction(act_req)) => {
+                                        browser
+                                            .handle_action(
+                                                &policy_snapshot,
+                                                &bridge_clone,
+                                                stream_id,
+                                                act_req,
+                                            )
+                                            .await
+                                    }
                                     Some(unary_request::Payload::ScreenInfo(_)) => {
                                         handle_screen_info(&policy_snapshot, stream_id).await
                                     }

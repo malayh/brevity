@@ -1,6 +1,10 @@
 const statusPill = document.getElementById("status-pill");
 const browserMeta = document.getElementById("browser-meta");
 const pauseToggle = document.getElementById("pause-toggle");
+const humanizeToggle = document.getElementById("humanize-toggle");
+const dedicatedWindowToggle = document.getElementById("dedicated-window-toggle");
+const showCursorToggle = document.getElementById("show-cursor-toggle");
+const cursorRow = document.getElementById("cursor-row");
 const labelInput = document.getElementById("label-input");
 const saveLabelBtn = document.getElementById("save-label");
 const defaultToggle = document.getElementById("default-toggle");
@@ -35,6 +39,11 @@ function render(st) {
     ? `${st.browserName || "Chromium"} · ${st.lastError}`
     : `${st.browserName || "Chromium"} · ${labelText || ""}`;
   pauseToggle.checked = Boolean(st.paused);
+  humanizeToggle.checked = st.humanize !== false;
+  dedicatedWindowToggle.checked = st.dedicatedWindow !== false;
+  showCursorToggle.checked = st.showCursor !== false;
+  showCursorToggle.disabled = !humanizeToggle.checked;
+  cursorRow.classList.toggle("disabled", !humanizeToggle.checked);
   if (document.activeElement !== labelInput) {
     labelInput.value = st.label || "";
   }
@@ -87,6 +96,20 @@ pauseToggle.addEventListener("change", async () => {
   await send({ type: "set_paused", paused: pauseToggle.checked });
   await refresh();
 });
+
+async function saveHumanizeSettings() {
+  await send({
+    type: "set_settings",
+    humanize: humanizeToggle.checked,
+    dedicatedWindow: dedicatedWindowToggle.checked,
+    showCursor: showCursorToggle.checked,
+  });
+  await refresh();
+}
+
+humanizeToggle.addEventListener("change", () => void saveHumanizeSettings());
+dedicatedWindowToggle.addEventListener("change", () => void saveHumanizeSettings());
+showCursorToggle.addEventListener("change", () => void saveHumanizeSettings());
 
 saveLabelBtn.addEventListener("click", async () => {
   await send({ type: "set_label", label: labelInput.value });

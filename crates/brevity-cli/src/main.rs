@@ -19,7 +19,8 @@ use brevity_core::manifest::Manifest;
 use crate::client::{default_grpc_url_from_api, is_agent_token, ApiClient, CliConfig};
 use crate::wizard::{run_login, run_machine_setup, LoginOpts, MachineSetupOpts};
 use brevity_cli::machine::{
-    attach, browser_ext, browser_host, client_exec, client_screen, client_tunnel, daemon, service,
+    attach, browse_cli, browser_ext, browser_host, client_exec, client_screen, client_tunnel,
+    daemon, service,
 };
 
 #[derive(Debug, Parser)]
@@ -273,6 +274,10 @@ enum MachineAction {
         #[arg(long, default_value_t = 0)]
         wait: u64,
     },
+    Browse {
+        #[command(subcommand)]
+        action: MachineBrowseAction,
+    },
     BrowserExt {
         #[command(subcommand)]
         action: MachineBrowserExtAction,
@@ -304,6 +309,193 @@ enum MachineAction {
         manifest_out: Option<PathBuf>,
         #[arg(long, env = "BREVITY_GRPC_URL")]
         grpc_url: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum MachineBrowseAction {
+    Tabs {
+        machine: String,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Open {
+        machine: String,
+        url: String,
+        #[arg(long)]
+        wait_ms: Option<u64>,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Close {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Navigate {
+        machine: String,
+        url: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long)]
+        wait_ms: Option<u64>,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Read {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long, default_value = "full")]
+        mode: String,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long, default_value_t = 16000)]
+        max_chars: u32,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    ScrollRead {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long, default_value_t = 3)]
+        steps: u32,
+        #[arg(long, default_value = "down")]
+        direction: String,
+        #[arg(long)]
+        distance: Option<u32>,
+        #[arg(long, default_value_t = 1200)]
+        dwell_min: u32,
+        #[arg(long, default_value_t = 3200)]
+        dwell_max: u32,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long, default_value_t = 16000)]
+        max_chars: u32,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Click {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long = "ref")]
+        target_ref: Option<String>,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long, default_value = "left")]
+        button: String,
+        #[arg(long, default_value_t = false)]
+        double: bool,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Type {
+        machine: String,
+        text: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long = "ref")]
+        target_ref: Option<String>,
+        #[arg(long)]
+        selector: Option<String>,
+        #[arg(long, default_value_t = false)]
+        clear: bool,
+        #[arg(long, default_value_t = false)]
+        enter: bool,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Scroll {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long, default_value_t = 500, allow_hyphen_values = true)]
+        dy: i32,
+        #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
+        dx: i32,
+        #[arg(long)]
+        x: Option<f64>,
+        #[arg(long)]
+        y: Option<f64>,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Key {
+        machine: String,
+        key: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(long, value_delimiter = ',')]
+        modifiers: Vec<String>,
+        #[arg(long)]
+        browser: Option<String>,
+        #[arg(long)]
+        tenant: Option<String>,
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+    },
+    Shot {
+        machine: String,
+        #[arg(long)]
+        tab: Option<String>,
+        #[arg(short = 'o', long)]
+        output: Option<PathBuf>,
+        #[arg(long, default_value = "png")]
+        format: String,
+        #[arg(long, default_value_t = 85)]
+        quality: u32,
+        #[arg(long, default_value_t = false)]
+        full_page: bool,
+        #[arg(long)]
+        browser: Option<String>,
         #[arg(long)]
         tenant: Option<String>,
         #[arg(long, default_value_t = 0)]
@@ -1934,6 +2126,386 @@ async fn main() -> Result<()> {
                     );
                     let _ = tokio::signal::ctrl_c().await;
                     handle.task.abort();
+                }
+            }
+            MachineAction::Browse { action } => {
+                let tok = token.filter(|t| !t.is_empty()).ok_or_else(|| {
+                    anyhow!("not authenticated: set BREVITY_TOKEN or run brevity login")
+                })?;
+                match action {
+                    MachineBrowseAction::Tabs {
+                        machine,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "listTabs",
+                            params: json!({}),
+                            timeout_secs: 30,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Open {
+                        machine,
+                        url: target_url,
+                        wait_ms,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({ "url": target_url });
+                        if let Some(ms) = wait_ms {
+                            params["wait_ms"] = json!(ms);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "openTab",
+                            params,
+                            timeout_secs: 45,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Close {
+                        machine,
+                        tab,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({});
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "closeTab",
+                            params,
+                            timeout_secs: 30,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Navigate {
+                        machine,
+                        url: target_url,
+                        tab,
+                        wait_ms,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({ "url": target_url });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(ms) = wait_ms {
+                            params["wait_ms"] = json!(ms);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "navigate",
+                            params,
+                            timeout_secs: 45,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Read {
+                        machine,
+                        tab,
+                        mode,
+                        selector,
+                        max_chars,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({ "mode": mode, "max_chars": max_chars });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(s) = selector {
+                            params["selector"] = json!(s);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "readPage",
+                            params,
+                            timeout_secs: 45,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::ScrollRead {
+                        machine,
+                        tab,
+                        steps,
+                        direction,
+                        distance,
+                        dwell_min,
+                        dwell_max,
+                        selector,
+                        max_chars,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({
+                            "steps": steps,
+                            "direction": direction,
+                            "dwell_min_ms": dwell_min,
+                            "dwell_max_ms": dwell_max,
+                            "max_chars": max_chars,
+                        });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(d) = distance {
+                            params["distance_px"] = json!(d);
+                        }
+                        if let Some(s) = selector {
+                            params["selector"] = json!(s);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "scrollRead",
+                            params,
+                            timeout_secs: 115,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Click {
+                        machine,
+                        tab,
+                        target_ref,
+                        selector,
+                        x,
+                        y,
+                        button,
+                        double,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({
+                            "button": button,
+                            "clicks": if double { 2 } else { 1 },
+                        });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(r) = target_ref {
+                            params["ref"] = json!(r);
+                        }
+                        if let Some(s) = selector {
+                            params["selector"] = json!(s);
+                        }
+                        if let Some(xv) = x {
+                            params["x"] = json!(xv);
+                        }
+                        if let Some(yv) = y {
+                            params["y"] = json!(yv);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "click",
+                            params,
+                            timeout_secs: 60,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Type {
+                        machine,
+                        text,
+                        tab,
+                        target_ref,
+                        selector,
+                        clear,
+                        enter,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({
+                            "text": text,
+                            "clear": clear,
+                            "press_enter": enter,
+                        });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(r) = target_ref {
+                            params["ref"] = json!(r);
+                        }
+                        if let Some(s) = selector {
+                            params["selector"] = json!(s);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "type",
+                            params,
+                            timeout_secs: 90,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Scroll {
+                        machine,
+                        tab,
+                        dy,
+                        dx,
+                        x,
+                        y,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({ "dx": dx, "dy": dy });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        if let Some(xv) = x {
+                            params["x"] = json!(xv);
+                        }
+                        if let Some(yv) = y {
+                            params["y"] = json!(yv);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "scroll",
+                            params,
+                            timeout_secs: 45,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Key {
+                        machine,
+                        key,
+                        tab,
+                        modifiers,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({ "key": key, "modifiers": modifiers });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "key",
+                            params,
+                            timeout_secs: 30,
+                        })
+                        .await?;
+                        println!("{}", serde_json::to_string_pretty(&resp)?);
+                    }
+                    MachineBrowseAction::Shot {
+                        machine,
+                        tab,
+                        output,
+                        format,
+                        quality,
+                        full_page,
+                        browser,
+                        tenant,
+                        wait,
+                    } => {
+                        let tenant = effective_tenant(tenant);
+                        let mut params = json!({
+                            "format": format,
+                            "quality": quality,
+                            "full_page": full_page,
+                        });
+                        if let Some(t) = tab {
+                            params["tab_id"] = json!(t);
+                        }
+                        let resp = browse_cli::run_browse_action(browse_cli::BrowseActionOpts {
+                            base_url: &url,
+                            token: &tok,
+                            machine: &machine,
+                            tenant: tenant.as_deref(),
+                            wait,
+                            browser: browser.as_deref(),
+                            action: "screenshot",
+                            params,
+                            timeout_secs: 60,
+                        })
+                        .await?;
+                        if let Some(out_path) = output {
+                            let meta = browse_cli::save_browse_screenshot(&resp, out_path)?;
+                            println!("{}", serde_json::to_string_pretty(&meta)?);
+                        } else {
+                            println!("{}", serde_json::to_string_pretty(&resp)?);
+                        }
+                    }
                 }
             }
             MachineAction::BrowserExt { action } => match action {

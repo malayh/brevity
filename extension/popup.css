@@ -142,6 +142,11 @@ body {
   cursor: pointer;
 }
 
+.check-row.disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .switch {
   position: relative;
   display: inline-block;

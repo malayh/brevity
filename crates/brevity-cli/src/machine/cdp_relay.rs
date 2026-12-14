@@ -20,7 +20,16 @@ use tokio::sync::mpsc;
 use crate::machine::browser_bridge::BrowserBridge;
 
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
+const ACTION_RPC_TIMEOUT: Duration = Duration::from_secs(90);
 static CLIENT_SEQ: AtomicU64 = AtomicU64::new(1);
+
+fn rpc_timeout_for(method: &str) -> Duration {
+    if method.starts_with("Brevity.") {
+        ACTION_RPC_TIMEOUT
+    } else {
+        RPC_TIMEOUT
+    }
+}
 
 #[derive(Clone)]
 struct RelayState {
@@ -320,8 +329,9 @@ async fn handle_browser_ws(socket: WebSocket, bridge: BrowserBridge, browser_id:
                 let cid = client_id.clone();
                 let resp_tx = out_tx.clone();
                 tokio::spawn(async move {
+                    let timeout = rpc_timeout_for(&method);
                     let res = b
-                        .call_rpc(&bid, &cid, &method, params, session_id.clone(), RPC_TIMEOUT)
+                        .call_rpc(&bid, &cid, &method, params, session_id.clone(), timeout)
                         .await;
                     if let Some(id_val) = id {
                         let mut reply = match res {
@@ -450,8 +460,9 @@ async fn handle_page_ws(
                 let cid = client_id.clone();
                 let resp_tx = out_tx.clone();
                 tokio::spawn(async move {
+                    let timeout = rpc_timeout_for(&method);
                     let res = b
-                        .call_rpc(&bid, &cid, &method, params, Some(session_id), RPC_TIMEOUT)
+                        .call_rpc(&bid, &cid, &method, params, Some(session_id), timeout)
                         .await;
                     if let Some(id_val) = id {
                         let reply = match res {
@@ -533,6 +544,10 @@ mod tests {
                             "Browser.getVersion" => json!({
                                 "protocolVersion": "1.3",
                                 "product": "Chrome/136.0.7103.49"
+                            }),
+                            "Brevity.readPage" => json!({
+                                "url": "https://example.com",
+                                "elements": [{ "ref": "e1", "role": "link" }]
                             }),
                             "Target.attachToTarget" => json!({ "sessionId": "brv-tab-42" }),
                             "Runtime.evaluate" => {
@@ -629,6 +644,17 @@ mod tests {
         let parsed: Value = serde_json::from_str(&first).unwrap();
         assert_eq!(parsed["id"], 1);
         assert_eq!(parsed["result"]["product"], "Chrome/136.0.7103.49");
+        ws.send(TMsg::Text(
+            json!({ "id": 2, "method": "Brevity.readPage", "params": { "mode": "interactive" } })
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+        let second = ws.next().await.unwrap().unwrap().into_text().unwrap();
+        let parsed2: Value = serde_json::from_str(&second).unwrap();
+        assert_eq!(parsed2["id"], 2);
+        assert_eq!(parsed2["result"]["elements"][0]["ref"], "e1");
         let _ = ws.close(None).await;
 
         let closed_cid = tokio::time::timeout(Duration::from_secs(3), closed_rx)

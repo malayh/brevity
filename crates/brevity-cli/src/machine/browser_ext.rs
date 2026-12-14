@@ -22,6 +22,18 @@ const EXT_FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../../../extension/background.js"),
     ),
     (
+        "humanize.js",
+        include_bytes!("../../../../extension/humanize.js"),
+    ),
+    (
+        "cursor.js",
+        include_bytes!("../../../../extension/cursor.js"),
+    ),
+    (
+        "read_page.js",
+        include_bytes!("../../../../extension/read_page.js"),
+    ),
+    (
         "popup.html",
         include_bytes!("../../../../extension/popup.html"),
     ),
@@ -296,5 +308,25 @@ mod tests {
         let key = parsed["key"].as_str().unwrap();
         let derived = derive_extension_id(key).unwrap();
         assert_eq!(derived, BREVITY_EXTENSION_ID);
+    }
+
+    #[test]
+    fn embedded_extension_files_include_humanize_assets() {
+        let names: Vec<&str> = EXT_FILES.iter().map(|(name, _)| *name).collect();
+        for required in [
+            "manifest.json",
+            "background.js",
+            "humanize.js",
+            "cursor.js",
+            "read_page.js",
+            "popup.html",
+            "popup.js",
+            "popup.css",
+        ] {
+            assert!(
+                names.contains(&required),
+                "missing embedded extension asset {required}"
+            );
+        }
     }
 }

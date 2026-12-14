@@ -156,6 +156,18 @@ message BrowserEnsureResponse {
   string mode = 7;
 }
 
+message BrowserActionRequest {
+  string browser = 1;
+  string action = 2;
+  string params_json = 3;
+  uint32 timeout_secs = 4;
+}
+
+message BrowserActionResponse {
+  string result_json = 1;
+  string browser_id = 2;
+}
+
 message ScreenInfoRequest {}
 
 message ScreenInfoResponse {
@@ -213,6 +225,7 @@ message UnaryRequest {
     ScreenInputRequest screen_input = 15;
     ClipboardGetRequest clipboard_get = 16;
     ClipboardSetRequest clipboard_set = 17;
+    BrowserActionRequest browser_action = 18;
   }
 }
 
@@ -227,6 +240,7 @@ message UnaryResponse {
     ScreenShotResponse screen_shot_reply = 14;
     brevity.fs.v1.Empty empty_ok = 15;
     ClipboardGetResponse clipboard_reply = 16;
+    BrowserActionResponse browser_reply_action = 17;
   }
 }
 

@@ -33,6 +33,12 @@ pub struct BrowserSnapshot {
     pub is_default: bool,
     pub paused: bool,
     pub attached_tabs: usize,
+    #[serde(default)]
+    pub humanize: bool,
+    #[serde(default)]
+    pub dedicated_window: bool,
+    #[serde(default)]
+    pub show_cursor: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -728,6 +734,18 @@ impl BrowserBridge {
             .and_then(|v| v.as_bool())
             .unwrap_or(false);
         let paused = msg.get("paused").and_then(|v| v.as_bool()).unwrap_or(false);
+        let humanize = msg
+            .get("humanize")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let dedicated_window = msg
+            .get("dedicated_window")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let show_cursor = msg
+            .get("show_cursor")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
 
         let conn_seq = self.inner.conn_seq.fetch_add(1, Ordering::Relaxed);
         let assigned_label = {
@@ -756,6 +774,9 @@ impl BrowserBridge {
                         is_default,
                         paused,
                         attached_tabs: 0,
+                        humanize,
+                        dedicated_window,
+                        show_cursor,
                     },
                     requested_label: req_label,
                     out_tx,
@@ -809,6 +830,15 @@ impl BrowserBridge {
             }
             if let Some(n) = msg.get("attached_tabs").and_then(|v| v.as_u64()) {
                 entry.snapshot.attached_tabs = n as usize;
+            }
+            if let Some(h) = msg.get("humanize").and_then(|v| v.as_bool()) {
+                entry.snapshot.humanize = h;
+            }
+            if let Some(dw) = msg.get("dedicated_window").and_then(|v| v.as_bool()) {
+                entry.snapshot.dedicated_window = dw;
+            }
+            if let Some(sc) = msg.get("show_cursor").and_then(|v| v.as_bool()) {
+                entry.snapshot.show_cursor = sc;
             }
             true
         };
@@ -989,5 +1019,56 @@ mod tests {
         bridge.apply_state_update(&id2, seq2, &json!({ "is_default": true }));
         let def = bridge.resolve(None, BrowserMode::Auto).unwrap().unwrap();
         assert_eq!(def.id, id2);
+    }
+
+    #[test]
+    fn decodes_legacy_and_humanize_browser_snapshots() {
+        let legacy: BrowserSnapshot = serde_json::from_value(json!({
+            "id": "leg12345",
+            "label": "brave",
+            "browser": "Brave 136",
+            "chromium_product": "Chrome/136.0.0.0",
+            "user_agent": "",
+            "mode": "extension",
+            "is_default": false,
+            "paused": false,
+            "attached_tabs": 0
+        }))
+        .unwrap();
+        assert!(!legacy.humanize);
+        assert!(!legacy.dedicated_window);
+        assert!(!legacy.show_cursor);
+
+        let bridge = BrowserBridge::new();
+        let (tx, _rx) = mpsc::channel(4);
+        let (id, seq, _) = bridge.register_hello(
+            &json!({
+                "t": "hello",
+                "instance_id": "hum12345",
+                "label": "brave",
+                "browser_name": "Brave 151",
+                "chromium_product": "Chrome/151.0.0.0",
+                "is_default": true,
+                "paused": false,
+                "humanize": true,
+                "dedicated_window": true,
+                "show_cursor": false
+            }),
+            tx,
+        );
+        let snap = bridge.get(&id).unwrap();
+        assert!(snap.humanize);
+        assert!(snap.dedicated_window);
+        assert!(!snap.show_cursor);
+
+        bridge.apply_state_update(
+            &id,
+            seq,
+            &json!({ "humanize": false, "dedicated_window": false, "show_cursor": true }),
+        );
+        let updated = bridge.get(&id).unwrap();
+        assert!(!updated.humanize);
+        assert!(!updated.dedicated_window);
+        assert!(updated.show_cursor);
     }
 }

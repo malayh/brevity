@@ -8,7 +8,8 @@ use tokio::process::{Child, Command};
 
 use brevity_core::machine_config::{BrowserMode, MachinePolicy};
 use brevity_proto::machine::{
-    unary_response, BrowserEnsureRequest, BrowserEnsureResponse, RpcError, UnaryResponse,
+    unary_response, BrowserActionRequest, BrowserActionResponse, BrowserEnsureRequest,
+    BrowserEnsureResponse, RpcError, UnaryResponse,
 };
 
 use crate::machine::browser_bridge::BrowserBridge;
@@ -46,6 +47,102 @@ impl BrowserManager {
                 result: Some(unary_response::Result::Error(err)),
             },
         }
+    }
+
+    pub async fn handle_action(
+        &self,
+        policy: &MachinePolicy,
+        bridge: &BrowserBridge,
+        stream_id: u64,
+        req: BrowserActionRequest,
+    ) -> UnaryResponse {
+        match self.action_inner(policy, bridge, req).await {
+            Ok(reply) => UnaryResponse {
+                stream_id,
+                result: Some(unary_response::Result::BrowserReplyAction(reply)),
+            },
+            Err(err) => UnaryResponse {
+                stream_id,
+                result: Some(unary_response::Result::Error(err)),
+            },
+        }
+    }
+
+    async fn action_inner(
+        &self,
+        policy: &MachinePolicy,
+        bridge: &BrowserBridge,
+        req: BrowserActionRequest,
+    ) -> Result<BrowserActionResponse, RpcError> {
+        if !policy.browser.enabled {
+            return Err(rpc_err(
+                403,
+                "browser_disabled",
+                "browser access is disabled in machine.toml".to_owned(),
+            ));
+        }
+        let action_clean = req.action.trim();
+        let action_name = action_clean.strip_prefix("Brevity.").unwrap_or(action_clean);
+        if action_name.is_empty() {
+            return Err(rpc_err(
+                400,
+                "invalid_action",
+                "browser action name must not be empty".to_owned(),
+            ));
+        }
+
+        let selector = (!req.browser.trim().is_empty()).then_some(req.browser.as_str());
+        let Some(snap) = bridge.resolve(selector, BrowserMode::Extension)? else {
+            return Err(rpc_err(
+                503,
+                "browser_extension_not_connected",
+                "no Brevity browser extension is connected".to_owned(),
+            ));
+        };
+
+        let params: Value = if req.params_json.trim().is_empty() {
+            serde_json::json!({})
+        } else {
+            serde_json::from_str(&req.params_json).map_err(|e| {
+                rpc_err(
+                    400,
+                    "invalid_params",
+                    format!("invalid browser action params JSON: {e}"),
+                )
+            })?
+        };
+        let timeout_secs = if req.timeout_secs == 0 {
+            90
+        } else {
+            req.timeout_secs.clamp(5, 120)
+        };
+        let method = format!("Brevity.{action_name}");
+        let res = bridge
+            .call_rpc(
+                &snap.id,
+                "action",
+                &method,
+                params,
+                None,
+                Duration::from_secs(u64::from(timeout_secs)),
+            )
+            .await
+            .map_err(|err| {
+                if err.message.contains("paused") {
+                    rpc_err(503, "browser_paused", err.message)
+                } else if err.message.contains("disconnected") {
+                    rpc_err(503, "browser_extension_not_connected", err.message)
+                } else if err.message.contains("timed out") {
+                    rpc_err(504, "browser_action_timeout", err.message)
+                } else {
+                    rpc_err(400, "browser_action_failed", err.message)
+                }
+            })?;
+
+        Ok(BrowserActionResponse {
+            result_json: res.to_string(),
+            browser_id: snap.id,
+        })
     }
 
     async fn ensure_inner(
@@ -301,7 +398,13 @@ pub fn parse_devtools_active_port(raw: &str) -> Option<(u16, String)> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_devtools_active_port;
+    use super::{parse_devtools_active_port, BrowserManager};
+    use crate::machine::browser_bridge::{read_framed_json, write_framed_json, BrowserBridge, ChunkAssembler};
+    use brevity_core::machine_config::MachinePolicy;
+    use brevity_proto::machine::{unary_response, BrowserActionRequest};
+    use serde_json::json;
+    use std::path::Path;
+    use tokio::net::UnixStream;
 
     #[test]
     fn parses_valid_devtools_active_port() {
@@ -313,5 +416,119 @@ mod tests {
         );
         assert_eq!(parse_devtools_active_port("9222\n/bad/path"), None);
         assert_eq!(parse_devtools_active_port("0\n/devtools/browser/x"), None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn browser_action_routes_to_extension_and_preserves_paused_error() {
+        let policy = MachinePolicy::parse_toml(
+            "version = 1\n[machine]\nname = \"dev-pc\"\npreset = \"full\"\n",
+            Path::new("/tmp"),
+            Path::new("/tmp/.brevity"),
+        )
+        .unwrap();
+        let mgr = BrowserManager::new();
+        let bridge = BrowserBridge::new();
+
+        let no_ext = mgr
+            .handle_action(
+                &policy,
+                &bridge,
+                1,
+                BrowserActionRequest {
+                    browser: String::new(),
+                    action: "listTabs".to_owned(),
+                    params_json: "{}".to_owned(),
+                    timeout_secs: 10,
+                },
+            )
+            .await;
+        match no_ext.result {
+            Some(unary_response::Result::Error(err)) => {
+                assert_eq!(err.status_code, 503);
+                assert_eq!(err.code, "browser_extension_not_connected");
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+
+        let dir = std::env::temp_dir().join(format!("brv-act-test-{}", rand::random::<u32>()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let sock = dir.join("bridge.sock");
+        let listener = bridge.clone().start_listener_at(sock.clone()).unwrap();
+
+        let stream = UnixStream::connect(&sock).await.unwrap();
+        let (mut r, mut w) = stream.into_split();
+        write_framed_json(
+            &mut w,
+            &json!({
+                "t": "hello",
+                "instance_id": "act12345",
+                "label": "brave",
+                "browser_name": "Brave 151",
+                "chromium_product": "Chrome/151.0.0.0",
+                "is_default": true,
+                "paused": false,
+                "humanize": true,
+                "dedicated_window": true,
+                "show_cursor": true
+            }),
+        )
+        .await
+        .unwrap();
+
+        let mock_ext = tokio::spawn(async move {
+            let mut asm = ChunkAssembler::default();
+            while let Ok(Some(msg)) = read_framed_json(&mut r, &mut asm).await {
+                if msg["t"].as_str() == Some("rpc_req") {
+                    let req_id = msg["req_id"].as_str().unwrap().to_owned();
+                    let method = msg["method"].as_str().unwrap().to_owned();
+                    assert_eq!(method, "Brevity.readPage");
+                    write_framed_json(
+                        &mut w,
+                        &json!({
+                            "t": "rpc_res",
+                            "req_id": req_id,
+                            "result": { "tab_id": 7, "title": "Home / X" }
+                        }),
+                    )
+                    .await
+                    .unwrap();
+                }
+            }
+        });
+
+        for _ in 0..30 {
+            if bridge.get("act12345").is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+
+        let ok = mgr
+            .handle_action(
+                &policy,
+                &bridge,
+                2,
+                BrowserActionRequest {
+                    browser: "brave".to_owned(),
+                    action: "readPage".to_owned(),
+                    params_json: json!({ "mode": "full" }).to_string(),
+                    timeout_secs: 15,
+                },
+            )
+            .await;
+        match ok.result {
+            Some(unary_response::Result::BrowserReplyAction(rep)) => {
+                assert_eq!(rep.browser_id, "act12345");
+                let v: serde_json::Value = serde_json::from_str(&rep.result_json).unwrap();
+                assert_eq!(v["title"], "Home / X");
+            }
+            other => panic!("unexpected result: {other:?}"),
+        }
+
+        mock_ext.abort();
+        listener.abort();
+        bridge.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -495,7 +495,25 @@ The Brevity Manifest V3 extension connects your browser to `brevity machine daem
    await browser.close();
    ```
 
-Agent-created tabs appear inside a blue **Brevity** tab group. When the last CDP client closes, the extension detaches `chrome.debugger` automatically and clears the browser debugging banner.
+Agent-created tabs open inside a dedicated non-focus-stealing **Brevity** window by default so your working window keeps keyboard focus. When the last CDP client closes, the extension detaches `chrome.debugger` and clears the browser debugging banner.
+
+#### Humanized Browsing, Stealth Controls, and Zero-Tunnel `browse` Commands
+
+The Brevity extension (`1.1.0+`) reduces bot detection automatically for both raw CDP clients and zero-tunnel `brevity machine browse` commands:
+
+- **Popup toggles:** Open the Brevity toolbar popup to configure three switches. **Humanize CDP** suppresses persistent `Runtime.enable`, curves mouse paths, smooths wheel scrolls, and adds physical keystroke cadence. **Dedicated window** keeps agent tabs in a separate normal window. **Visual cursor** shows a live pointer arrow and click ripple.
+- **Zero-tunnel Claude-style browsing:** Use `brevity machine browse` to load and read pages through isolated-world `chrome.scripting` with zero debugger attached during page load. Input actions attach `chrome.debugger` on demand and detach 4 seconds after the last action:
+  ```bash
+  brevity machine browse open my-laptop https://example.com
+  brevity machine browse scroll-read my-laptop --tab 42 --steps 3
+  brevity machine browse read my-laptop --tab 42 --mode interactive
+  brevity machine browse click my-laptop --tab 42 --ref e12
+  brevity machine browse type my-laptop --tab 42 --ref e15 "hello world" --enter
+  brevity machine browse shot my-laptop --tab 42 -o page.png
+  brevity machine browse close my-laptop --tab 42
+  ```
+- **Legacy `browser-harness` users:** Export `BH_TAB_MARKER=0` so `browser-harness` does not mutate `document.title` on controlled pages.
+- **Upgrading an existing unpacked install:** Run `brevity machine browser-ext install`, then open `brave://extensions` or `chrome://extensions` and click **Reload** on **Brevity Browser Bridge**.
 
 #### Multiple Browsers, Profiles, and the Pause Switch
 

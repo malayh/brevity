@@ -93,6 +93,9 @@ export interface ConnectedBrowserView {
   is_default: boolean;
   paused: boolean;
   attached_tabs: number;
+  humanize?: boolean;
+  dedicated_window?: boolean;
+  show_cursor?: boolean;
 }
 
 export interface BrowserEnsureResponse {
@@ -119,6 +122,9 @@ export function parseConnectedBrowsers(
       is_default: Boolean(item.is_default),
       paused: Boolean(item.paused),
       attached_tabs: Number(item.attached_tabs ?? 0),
+      humanize: Boolean(item.humanize),
+      dedicated_window: Boolean(item.dedicated_window),
+      show_cursor: Boolean(item.show_cursor),
     }))
     .filter((b) => b.id.length > 0);
 }

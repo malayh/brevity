@@ -327,6 +327,10 @@ pub fn build_router(state: AppState) -> Router {
             post(machines::net::browser_ensure),
         )
         .route(
+            "/v1/machines/{machine}/browser/action",
+            post(machines::net::browser_action),
+        )
+        .route(
             "/v1/machines/{machine}/screen/info",
             get(machines::screen::screen_info),
         )

@@ -162,6 +162,7 @@ export function ServicesTab({
                       </button>
                       <span className="text-fg-secondary">{br.browser}</span>
                       {br.is_default && <Badge variant="brand">default</Badge>}
+                      {br.humanize && <Badge variant="brand">humanize</Badge>}
                       {br.paused ? (
                         <Badge variant="neutral">paused</Badge>
                       ) : (

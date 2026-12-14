@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 use brevity_core::auth::Capability;
 use brevity_core::error::BrevityError;
 use brevity_proto::machine::{
-    server_frame, stream_open, unary_request, unary_response, BrowserEnsureRequest, ServerFrame,
-    StreamData, StreamOpen, TunnelOpen,
+    server_frame, stream_open, unary_request, unary_response, BrowserActionRequest,
+    BrowserEnsureRequest, ServerFrame, StreamData, StreamOpen, TunnelOpen,
 };
 
 use crate::control::audit::OwnedAuditEntry;
@@ -51,6 +51,19 @@ pub struct BrowserEnsureQuery {
 pub struct BrowserEnsureBody {
     pub headless_override: Option<bool>,
     pub browser: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BrowserActionBody {
+    pub browser: Option<String>,
+    pub action: String,
+    #[serde(default)]
+    pub params: Value,
+    pub timeout_secs: Option<u32>,
+}
+
+pub fn clamp_browser_action_timeout(raw: Option<u32>) -> u32 {
+    raw.unwrap_or(90).clamp(5, 120)
 }
 
 pub async fn tunnel_ws(
@@ -234,6 +247,100 @@ pub async fn browser_ensure(
         }
         Some(unary_response::Result::Error(err)) => Err(rpc_error_to_api(err)),
         _ => Err(BrevityError::Internal("unexpected browser_ensure reply".to_owned()).into()),
+    }
+}
+
+pub async fn browser_action(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(machine_slug): Path<String>,
+    Query(query): Query<BrowserEnsureQuery>,
+    Json(body): Json<BrowserActionBody>,
+) -> Result<Json<Value>, MachineApiError> {
+    let action = body.action.trim().to_owned();
+    if action.is_empty() {
+        return Err(BrevityError::Validation("action must not be empty".to_owned()).into());
+    }
+    let start = Instant::now();
+    let (tenant, machine) = resolve_machine_access(
+        &state,
+        &principal,
+        query.tenant.as_deref(),
+        &machine_slug,
+        Capability::MachineTunnel,
+    )
+    .await?;
+    check_lease_conflict(&state.control_pool, machine.id, &principal, "browser").await?;
+
+    let Some(session) = state.machines.wait_online(machine.id, query.wait).await else {
+        return Err(MachineApiError::Offline {
+            machine: machine.slug,
+            last_seen_at: machine.last_seen_at,
+        });
+    };
+
+    let timeout_secs = clamp_browser_action_timeout(body.timeout_secs);
+    let params_val = if body.params.is_null() {
+        json!({})
+    } else {
+        body.params
+    };
+    let actor = build_actor_meta(tenant.id, &principal);
+    let resp = state
+        .machines
+        .call_unary(
+            &session,
+            actor,
+            unary_request::Payload::BrowserAction(BrowserActionRequest {
+                browser: body.browser.unwrap_or_default(),
+                action: action.clone(),
+                params_json: params_val.to_string(),
+                timeout_secs,
+            }),
+            Duration::from_secs(u64::from(timeout_secs) + 5),
+        )
+        .await?;
+
+    match resp.result {
+        Some(unary_response::Result::BrowserReplyAction(reply)) => {
+            let result_val: Value =
+                serde_json::from_str(&reply.result_json).unwrap_or_else(|_| json!({}));
+            state.audit_batcher.enqueue(OwnedAuditEntry {
+                tenant_id: Some(tenant.id),
+                user_id: principal.user_id(),
+                agent_id: principal.agent_id().map(ToOwned::to_owned),
+                token_id: principal.token_id(),
+                app_slug: None,
+                surface: "machine_tunnel",
+                action: format!("browser_action:{action}"),
+                resource: machine.slug,
+                status_code: 200,
+                latency_ms: start.elapsed().as_millis() as i32,
+                meta: json!({
+                    "browser_id": reply.browser_id,
+                    "action": action,
+                }),
+            });
+            Ok(Json(json!({
+                "browser_id": reply.browser_id,
+                "result": result_val,
+            })))
+        }
+        Some(unary_response::Result::Error(err)) => Err(rpc_error_to_api(err)),
+        _ => Err(BrevityError::Internal("unexpected browser_action reply".to_owned()).into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clamp_browser_action_timeout;
+
+    #[test]
+    fn clamps_browser_action_timeouts() {
+        assert_eq!(clamp_browser_action_timeout(None), 90);
+        assert_eq!(clamp_browser_action_timeout(Some(1)), 5);
+        assert_eq!(clamp_browser_action_timeout(Some(45)), 45);
+        assert_eq!(clamp_browser_action_timeout(Some(999)), 120);
     }
 }
 

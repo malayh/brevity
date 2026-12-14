@@ -1,3 +1,5 @@
+importScripts("humanize.js");
+
 const NATIVE_HOST = "dev.brevity.browser";
 const CHUNK_THRESHOLD = 768 * 1024;
 const CHUNK_B64_SIZE = 512 * 1024;
@@ -5,6 +7,8 @@ const WATCHDOG_ALARM = "brevity-reconnect";
 const AUTO_ATTACH_CAP = 25;
 const ATTACH_TIMEOUT_MS = 1500;
 const BREVITY_GROUP_TITLE = "Brevity";
+const ACTION_CLIENT_ID = "__brevity_action__";
+const ACTION_DETACH_IDLE_MS = 4000;
 const BROWSER_LEVEL_METHODS = new Set([
   "Browser.getVersion",
   "Browser.getWindowForTarget",
@@ -38,6 +42,11 @@ const childSessionToTab = new Map();
 const clientAutoAttach = new Set();
 const clientDiscover = new Set();
 const brevityGroupIds = new Map();
+const tabInputQueues = new Map();
+const tabPointers = new Map();
+const cursorInjectedTabs = new Set();
+const actionIdleTimers = new Map();
+let brevityWindowId = null;
 
 const state = {
   instanceId: "",
@@ -48,6 +57,9 @@ const state = {
   userAgent: "",
   isDefault: false,
   paused: false,
+  humanize: true,
+  dedicatedWindow: true,
+  showCursor: true,
   daemonConnected: false,
   machineSlug: "",
   lastError: "",
@@ -235,18 +247,32 @@ async function initState() {
   state.chromiumProduct = info.chromiumProduct;
   state.userAgent = info.userAgent;
 
-  const saved = await chrome.storage.local.get(["instanceId", "label", "isDefault", "paused"]);
+  const saved = await chrome.storage.local.get([
+    "instanceId",
+    "label",
+    "isDefault",
+    "paused",
+    "humanize",
+    "dedicatedWindow",
+    "showCursor",
+  ]);
   state.instanceId = typeof saved.instanceId === "string" && saved.instanceId.length >= 8 ? saved.instanceId : randomHex(4);
   state.label = typeof saved.label === "string" && saved.label.trim() ? saved.label.trim() : info.defaultLabel;
   state.assignedLabel = state.label;
   state.isDefault = Boolean(saved.isDefault);
   state.paused = Boolean(saved.paused);
+  state.humanize = saved.humanize === undefined ? true : Boolean(saved.humanize);
+  state.dedicatedWindow = saved.dedicatedWindow === undefined ? true : Boolean(saved.dedicatedWindow);
+  state.showCursor = saved.showCursor === undefined ? true : Boolean(saved.showCursor);
 
   await chrome.storage.local.set({
     instanceId: state.instanceId,
     label: state.label,
     isDefault: state.isDefault,
     paused: state.paused,
+    humanize: state.humanize,
+    dedicatedWindow: state.dedicatedWindow,
+    showCursor: state.showCursor,
   });
 }
 
@@ -317,6 +343,9 @@ function sendHello() {
     user_agent: state.userAgent,
     is_default: state.isDefault,
     paused: state.paused,
+    humanize: state.humanize,
+    dedicated_window: state.dedicatedWindow,
+    show_cursor: state.showCursor,
     extension_version: chrome.runtime.getManifest().version,
   });
 }
@@ -327,8 +356,310 @@ function sendStateUpdate() {
     label: state.label,
     is_default: state.isDefault,
     paused: state.paused,
+    humanize: state.humanize,
+    dedicated_window: state.dedicatedWindow,
+    show_cursor: state.showCursor,
     attached_tabs: attachedTabs.size,
   });
+}
+
+function enqueueTabInput(tabId, fn) {
+  const prev = tabInputQueues.get(tabId) || Promise.resolve();
+  const next = prev.then(fn, fn);
+  const tail = next.catch(() => {});
+  tabInputQueues.set(tabId, tail);
+  tail.finally(() => {
+    if (tabInputQueues.get(tabId) === tail) {
+      tabInputQueues.delete(tabId);
+    }
+  });
+  return next;
+}
+
+function getTabPointer(tabId) {
+  let ptr = tabPointers.get(tabId);
+  if (!ptr) {
+    ptr = {
+      x: Math.round(BrevityHumanize.randRange(220, 520)),
+      y: Math.round(BrevityHumanize.randRange(140, 360)),
+      lastPressAtMs: 0,
+      lastKeyAtMs: 0,
+    };
+    tabPointers.set(tabId, ptr);
+  }
+  return ptr;
+}
+
+async function ensureVisualCursor(tabId) {
+  if (!state.humanize || !state.showCursor) {
+    return false;
+  }
+  if (cursorInjectedTabs.has(tabId)) {
+    return true;
+  }
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      files: ["cursor.js"],
+    });
+    cursorInjectedTabs.add(tabId);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function updateVisualCursor(tabId, action, x, y) {
+  if (!state.humanize || !state.showCursor || !cursorInjectedTabs.has(tabId)) {
+    return;
+  }
+  void chrome.scripting
+    .executeScript({
+      target: { tabId },
+      func: (a, px, py) => {
+        const c = globalThis.__brevityCursor;
+        if (c) {
+          if (a === "click") {
+            c.click(px, py);
+          } else {
+            c.move(px, py);
+          }
+        }
+      },
+      args: [action, x, y],
+    })
+    .catch(() => {
+      cursorInjectedTabs.delete(tabId);
+    });
+}
+
+async function destroyVisualCursor(tabId) {
+  cursorInjectedTabs.delete(tabId);
+  try {
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: () => {
+        if (globalThis.__brevityCursor) {
+          globalThis.__brevityCursor.destroy();
+        }
+      },
+    });
+  } catch (_) {}
+}
+
+async function destroyAllVisualCursors() {
+  const ids = new Set([...cursorInjectedTabs, ...attachedTabs.keys(), ...tabPointers.keys()]);
+  cursorInjectedTabs.clear();
+  for (const tabId of ids) {
+    await destroyVisualCursor(tabId);
+  }
+}
+
+async function humanMoveMouse(tabId, debuggee, toX, toY) {
+  const ptr = getTabPointer(tabId);
+  const path = BrevityHumanize.planMousePath(ptr, { x: toX, y: toY });
+  await ensureVisualCursor(tabId);
+  for (const step of path) {
+    await debuggerSendCommand(debuggee, "Input.dispatchMouseEvent", {
+      type: "mouseMoved",
+      x: step.x,
+      y: step.y,
+      buttons: 0,
+    });
+    ptr.x = step.x;
+    ptr.y = step.y;
+    updateVisualCursor(tabId, "move", step.x, step.y);
+    if (step.delayMs > 0) {
+      await sleep(step.delayMs);
+    }
+  }
+}
+
+async function humanScrollWheel(tabId, debuggee, x, y, dx, dy) {
+  const ptr = getTabPointer(tabId);
+  let sx = Number(x) || 0;
+  let sy = Number(y) || 0;
+  if (sx === 0 && sy === 0) {
+    sx = ptr.x;
+    sy = ptr.y;
+  }
+  if (Math.hypot(sx - ptr.x, sy - ptr.y) > 120) {
+    await humanMoveMouse(tabId, debuggee, sx, sy);
+  } else {
+    ptr.x = sx;
+    ptr.y = sy;
+    if (await ensureVisualCursor(tabId)) {
+      updateVisualCursor(tabId, "move", sx, sy);
+    }
+  }
+  const ticks = BrevityHumanize.planScrollTicks(dx, dy);
+  for (const tick of ticks) {
+    await debuggerSendCommand(debuggee, "Input.dispatchMouseEvent", {
+      type: "mouseWheel",
+      x: sx,
+      y: sy,
+      deltaX: tick.dx,
+      deltaY: tick.dy,
+    });
+    if (tick.delayMs > 0) {
+      await sleep(tick.delayMs);
+    }
+  }
+}
+
+async function dispatchPhysicalKey(debuggee, spec, holdMs) {
+  const base = {
+    key: spec.key,
+    code: spec.code,
+    modifiers: spec.modifiers,
+    windowsVirtualKeyCode: spec.vk,
+    nativeVirtualKeyCode: spec.vk,
+  };
+  const downParams = Object.assign({ type: "keyDown" }, base);
+  if (!spec.printable && spec.text) {
+    downParams.text = spec.text;
+  }
+  await debuggerSendCommand(debuggee, "Input.dispatchKeyEvent", downParams);
+  if (spec.printable && spec.text) {
+    await debuggerSendCommand(
+      debuggee,
+      "Input.dispatchKeyEvent",
+      Object.assign({ type: "char", text: spec.text }, base),
+    );
+  }
+  if (holdMs > 0) {
+    await sleep(holdMs);
+  }
+  await debuggerSendCommand(debuggee, "Input.dispatchKeyEvent", Object.assign({ type: "keyUp" }, base));
+}
+
+async function humanTypeText(tabId, debuggee, text, maxDurationMs) {
+  const steps = BrevityHumanize.planTypingSequence(text, { maxDurationMs });
+  if (steps.length === 0) {
+    return;
+  }
+  await withTransientFocus(tabId, debuggee, async () => {
+    for (const step of steps) {
+      if (step.kind === "key") {
+        await dispatchPhysicalKey(debuggee, step, step.holdMs);
+      } else {
+        await debuggerSendCommand(debuggee, "Input.insertText", { text: step.text });
+      }
+      if (step.afterMs > 0) {
+        await sleep(step.afterMs);
+      }
+    }
+  });
+}
+
+async function openAgentTab(url, opts) {
+  const targetUrl = typeof url === "string" && url.trim() ? url : "about:blank";
+  if (state.dedicatedWindow) {
+    if (brevityWindowId !== null) {
+      const existing = await chrome.windows.get(brevityWindowId).catch(() => null);
+      if (!existing) {
+        brevityWindowId = null;
+      }
+    }
+    let tab = null;
+    if (brevityWindowId !== null) {
+      tab = await chrome.tabs.create({ windowId: brevityWindowId, url: targetUrl, active: true });
+    } else {
+      const prevWin = await chrome.windows.getLastFocused().catch(() => null);
+      const createdWin = await chrome.windows.create({
+        url: targetUrl,
+        focused: false,
+        state: "normal",
+        width: 1280,
+        height: 860,
+      });
+      if (createdWin && typeof createdWin.id === "number") {
+        brevityWindowId = createdWin.id;
+        if (prevWin && prevWin.focused && prevWin.id && prevWin.id !== createdWin.id) {
+          await chrome.windows.update(prevWin.id, { focused: true }).catch(() => {});
+        }
+        if (createdWin.tabs && createdWin.tabs.length > 0) {
+          tab = createdWin.tabs[0];
+        } else {
+          const wTabs = await chrome.tabs.query({ windowId: createdWin.id });
+          tab = wTabs[0] || null;
+        }
+      }
+    }
+    if (tab) {
+      await groupInBrevityTabGroup(tab);
+      return chrome.tabs.get(tab.id).catch(() => tab);
+    }
+  }
+  const active = Boolean(opts && opts.active);
+  const tab = await chrome.tabs.create({ url: targetUrl, active });
+  await groupInBrevityTabGroup(tab);
+  return chrome.tabs.get(tab.id).catch(() => tab);
+}
+
+async function withTransientFocus(tabId, debuggee, fn) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const win = tab && tab.windowId ? await chrome.windows.get(tab.windowId).catch(() => null) : null;
+  const shouldEmulate = Boolean(tab && (!win || win.state !== "minimized"));
+  if (shouldEmulate) {
+    await debuggerSendCommand(debuggee, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  }
+  try {
+    return await fn();
+  } finally {
+    if (shouldEmulate) {
+      await debuggerSendCommand(debuggee, "Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
+    }
+  }
+}
+
+async function ensureIsolatedWorld(tabId, debuggee, frameIdHint, originHint) {
+  const entry = attachedTabs.get(tabId);
+  if (!entry) {
+    return null;
+  }
+  let frameId = frameIdHint || "";
+  let origin = originHint || "";
+  if (!frameId) {
+    const tree = await debuggerSendCommand(debuggee, "Page.getFrameTree", {});
+    const frame = tree && tree.frameTree && tree.frameTree.frame;
+    if (!frame || !frame.id) {
+      return null;
+    }
+    frameId = frame.id;
+    origin = frame.securityOrigin || frame.url || "";
+  }
+  const iso = await debuggerSendCommand(debuggee, "Page.createIsolatedWorld", {
+    frameId,
+    worldName: "",
+    grantUniversalAccess: false,
+  });
+  if (!iso || typeof iso.executionContextId !== "number") {
+    return null;
+  }
+  const prevId = entry.isolatedWorlds.get(frameId);
+  entry.isolatedWorlds.set(frameId, iso.executionContextId);
+  return {
+    id: iso.executionContextId,
+    prevId: typeof prevId === "number" ? prevId : null,
+    frameId,
+    origin: origin || "://",
+  };
+}
+
+function buildContextCreatedParams(ctx) {
+  return {
+    context: {
+      id: ctx.id,
+      origin: ctx.origin,
+      name: "",
+      auxData: {
+        isDefault: true,
+        type: "default",
+        frameId: ctx.frameId,
+      },
+    },
+  };
 }
 
 async function groupInBrevityTabGroup(tab) {
@@ -388,6 +719,8 @@ async function attachTabForClient(tabId, clientId, tabHint) {
           clients: new Set(),
           notifiedClients: new Set(),
           childSessions: new Set(),
+          virtualRuntimeClients: new Set(),
+          isolatedWorlds: new Map(),
           title: tab.title || "",
           url: tab.url || tab.pendingUrl || "about:blank",
         };
@@ -397,11 +730,6 @@ async function attachTabForClient(tabId, clientId, tabHint) {
             autoAttach: true,
             waitForDebuggerOnStart: false,
             flatten: true,
-          });
-        } catch (_) {}
-        try {
-          await debuggerSendCommand({ tabId }, "Emulation.setFocusEmulationEnabled", {
-            enabled: true,
           });
         } catch (_) {}
         updateBadge();
@@ -448,10 +776,14 @@ function notifyAttachedToClient(entry, clientId, tabHint) {
 
 async function detachTab(tabId, notifyClients) {
   const entry = attachedTabs.get(tabId);
+  clearActionIdleTimer(tabId);
   if (!entry) {
     return;
   }
   attachedTabs.delete(tabId);
+  tabInputQueues.delete(tabId);
+  tabPointers.delete(tabId);
+  void destroyVisualCursor(tabId);
   const childIds = Array.from(entry.childSessions);
   for (const cid of childIds) {
     childSessionToTab.delete(cid);
@@ -489,6 +821,7 @@ async function handleClientClosed(clientId) {
   for (const [tabId, entry] of attachedTabs.entries()) {
     entry.clients.delete(clientId);
     entry.notifiedClients.delete(clientId);
+    entry.virtualRuntimeClients.delete(clientId);
     if (entry.clients.size === 0) {
       toDetach.push(tabId);
     }
@@ -680,6 +1013,7 @@ async function handleBrowserCommand(clientId, method, params) {
       if (entry) {
         entry.clients.delete(clientId);
         entry.notifiedClients.delete(clientId);
+        entry.virtualRuntimeClients.delete(clientId);
         emitEvent(clientId, "Target.detachedFromTarget", {
           sessionId: rootSessionId(tabId),
           targetId: tabTargetId(tabId),
@@ -693,20 +1027,17 @@ async function handleBrowserCommand(clientId, method, params) {
 
     case "Target.createTarget": {
       const url = typeof p.url === "string" && p.url.trim() ? p.url : "about:blank";
-      const active = p.background === false;
-      const tab = await chrome.tabs.create({ url, active });
-      await groupInBrevityTabGroup(tab);
-      const freshTab = await chrome.tabs.get(tab.id).catch(() => tab);
+      const freshTab = await openAgentTab(url, { active: p.background === false });
 
       if (clientAutoAttach.size > 0 && isDebuggableUrl(freshTab.url || freshTab.pendingUrl)) {
         for (const ac of clientAutoAttach) {
           try {
-            const entry = await attachTabForClient(tab.id, ac, freshTab);
+            const entry = await attachTabForClient(freshTab.id, ac, freshTab);
             notifyAttachedToClient(entry, ac, freshTab);
           } catch (_) {}
         }
       }
-      return { targetId: tabTargetId(tab.id) };
+      return { targetId: tabTargetId(freshTab.id) };
     }
 
     case "Target.closeTarget": {
@@ -730,7 +1061,7 @@ async function handleBrowserCommand(clientId, method, params) {
         throw new Error("Invalid targetId");
       }
       const tab = await chrome.tabs.update(tabId, { active: true });
-      if (tab && tab.windowId) {
+      if (tab && tab.windowId && (!state.dedicatedWindow || tab.windowId !== brevityWindowId)) {
         await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
       }
       return {};
@@ -850,6 +1181,35 @@ async function handleSessionCommand(clientId, sessionId, method, params) {
     return handleBrowserCommand(clientId, method, forwarded);
   }
 
+  if (state.humanize) {
+    if (method === "Runtime.enable") {
+      if (clientId) {
+        entry.virtualRuntimeClients.add(clientId);
+      }
+      try {
+        const ctx = await ensureIsolatedWorld(tabId, debuggee);
+        if (ctx && clientId) {
+          emitEvent(clientId, "Runtime.executionContextCreated", buildContextCreatedParams(ctx), sessionId);
+        }
+      } catch (_) {}
+      return {};
+    }
+    if (method === "Runtime.disable") {
+      if (clientId) {
+        entry.virtualRuntimeClients.delete(clientId);
+      }
+      return {};
+    }
+    if (
+      method === "Console.enable" ||
+      method === "Console.disable" ||
+      method === "Debugger.enable" ||
+      method === "Debugger.disable"
+    ) {
+      return {};
+    }
+  }
+
   if (method === "Runtime.runIfWaitingForDebugger") {
     try {
       return await debuggerSendCommand(debuggee, method, params || {});
@@ -862,7 +1222,695 @@ async function handleSessionCommand(clientId, sessionId, method, params) {
     return captureWithActivation(tabId, debuggee, method, params || {});
   }
 
+  if (method === "Input.dispatchMouseEvent") {
+    return enqueueTabInput(tabId, async () => {
+      const p = params || {};
+      if (!state.humanize) {
+        return debuggerSendCommand(debuggee, method, p);
+      }
+      const ptr = getTabPointer(tabId);
+      const x = Number(p.x) || 0;
+      const y = Number(p.y) || 0;
+      if (p.type === "mousePressed") {
+        if (Math.hypot(x - ptr.x, y - ptr.y) > 8) {
+          await humanMoveMouse(tabId, debuggee, x, y);
+          await sleep(Math.round(BrevityHumanize.randRange(45, 110)));
+        } else {
+          await ensureVisualCursor(tabId);
+        }
+        const res = await debuggerSendCommand(debuggee, method, p);
+        ptr.x = x;
+        ptr.y = y;
+        ptr.lastPressAtMs = Date.now();
+        updateVisualCursor(tabId, "click", x, y);
+        return res;
+      }
+      if (p.type === "mouseReleased") {
+        const elapsed = Date.now() - ptr.lastPressAtMs;
+        if (ptr.lastPressAtMs > 0 && elapsed < 55) {
+          const targetHold = Math.round(BrevityHumanize.randRange(55, 130));
+          await sleep(Math.max(0, targetHold - elapsed));
+        }
+        const res = await debuggerSendCommand(debuggee, method, p);
+        ptr.x = x;
+        ptr.y = y;
+        return res;
+      }
+      if (p.type === "mouseMoved") {
+        const res = await debuggerSendCommand(debuggee, method, p);
+        ptr.x = x;
+        ptr.y = y;
+        if (await ensureVisualCursor(tabId)) {
+          updateVisualCursor(tabId, "move", x, y);
+        }
+        return res;
+      }
+      if (p.type === "mouseWheel") {
+        const dx = Number(p.deltaX) || 0;
+        const dy = Number(p.deltaY) || 0;
+        if (Math.abs(dy) > 140 || Math.abs(dx) > 140) {
+          await humanScrollWheel(tabId, debuggee, x, y, dx, dy);
+          return {};
+        }
+        const res = await debuggerSendCommand(debuggee, method, p);
+        if (x !== 0 || y !== 0) {
+          ptr.x = x;
+          ptr.y = y;
+        }
+        return res;
+      }
+      return debuggerSendCommand(debuggee, method, p);
+    });
+  }
+
+  if (method === "Input.insertText") {
+    return enqueueTabInput(tabId, async () => {
+      const p = params || {};
+      if (state.humanize && typeof p.text === "string" && p.text.length > 0) {
+        await humanTypeText(tabId, debuggee, p.text, 3200);
+        return {};
+      }
+      return withTransientFocus(tabId, debuggee, () => debuggerSendCommand(debuggee, method, p));
+    });
+  }
+
+  if (method === "Input.dispatchKeyEvent") {
+    return enqueueTabInput(tabId, async () => {
+      const p = params || {};
+      if (state.humanize && (p.type === "keyDown" || p.type === "rawKeyDown")) {
+        const ptr = getTabPointer(tabId);
+        const elapsed = Date.now() - ptr.lastKeyAtMs;
+        if (ptr.lastKeyAtMs > 0 && elapsed < 30) {
+          await sleep(Math.round(BrevityHumanize.randRange(25, 65)));
+        }
+        ptr.lastKeyAtMs = Date.now();
+      }
+      return withTransientFocus(tabId, debuggee, () => debuggerSendCommand(debuggee, method, p));
+    });
+  }
+
+  if (method.startsWith("Input.")) {
+    return enqueueTabInput(tabId, () => debuggerSendCommand(debuggee, method, params || {}));
+  }
+
   return debuggerSendCommand(debuggee, method, params || {});
+}
+
+function clearActionIdleTimer(tabId) {
+  const t = actionIdleTimers.get(tabId);
+  if (t) {
+    clearTimeout(t);
+    actionIdleTimers.delete(tabId);
+  }
+}
+
+async function acquireActionDebugger(tabId) {
+  clearActionIdleTimer(tabId);
+  await attachTabForClient(tabId, ACTION_CLIENT_ID);
+  return { tabId };
+}
+
+function scheduleActionDetach(tabId) {
+  clearActionIdleTimer(tabId);
+  const timer = setTimeout(() => {
+    actionIdleTimers.delete(tabId);
+    const entry = attachedTabs.get(tabId);
+    if (!entry) {
+      return;
+    }
+    entry.clients.delete(ACTION_CLIENT_ID);
+    entry.notifiedClients.delete(ACTION_CLIENT_ID);
+    entry.virtualRuntimeClients.delete(ACTION_CLIENT_ID);
+    if (entry.clients.size === 0) {
+      void detachTab(tabId, false);
+    }
+  }, ACTION_DETACH_IDLE_MS);
+  actionIdleTimers.set(tabId, timer);
+}
+
+async function resolveActionTabId(params, sessionId) {
+  const p = params || {};
+  if (p.tab_id !== undefined && p.tab_id !== null && String(p.tab_id).trim() !== "") {
+    const parsed = parseTargetId(p.tab_id);
+    if (!parsed) {
+      throw new Error(`Invalid tab_id: ${p.tab_id}`);
+    }
+    return parsed;
+  }
+  if (typeof sessionId === "string" && sessionId.startsWith("brv-tab-")) {
+    const n = Number(sessionId.slice(8));
+    if (Number.isInteger(n) && n > 0) {
+      return n;
+    }
+  }
+  if (brevityWindowId !== null) {
+    const bwTabs = await chrome.tabs.query({ windowId: brevityWindowId, active: true }).catch(() => []);
+    const picked = bwTabs.find((t) => t.id && isDebuggableUrl(t.url || t.pendingUrl));
+    if (picked) {
+      return picked.id;
+    }
+  }
+  const activeTabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
+  const active = activeTabs.find((t) => t.id && isDebuggableUrl(t.url || t.pendingUrl));
+  if (active) {
+    return active.id;
+  }
+  const all = await chrome.tabs.query({}).catch(() => []);
+  const anyTab = all.find((t) => t.id && isDebuggableUrl(t.url || t.pendingUrl));
+  if (anyTab) {
+    return anyTab.id;
+  }
+  throw new Error("No debuggable browser tab is open");
+}
+
+function createTabLoadWaiter(tabId) {
+  let settled = false;
+  let resolveFn = null;
+  let timer = null;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    if (timer) clearTimeout(timer);
+    chrome.tabs.onUpdated.removeListener(onUpd);
+    if (resolveFn) resolveFn();
+  };
+  const onUpd = (tid, info) => {
+    if (tid === tabId && info.status === "complete") {
+      finish();
+    }
+  };
+  const promise = new Promise((resolve) => {
+    resolveFn = resolve;
+    timer = setTimeout(finish, 15000);
+  });
+  chrome.tabs.onUpdated.addListener(onUpd);
+  return { promise, finish };
+}
+
+async function settleAfterLoad(waitMs) {
+  const settle =
+    typeof waitMs === "number" && Number.isFinite(waitMs)
+      ? BrevityHumanize.clamp(Math.round(waitMs), 0, 15000)
+      : Math.round(BrevityHumanize.randRange(600, 1400));
+  if (settle > 0) {
+    await sleep(settle);
+  }
+}
+
+async function waitTabLoaded(tabId, targetUrl, waitMs) {
+  const waiter = createTabLoadWaiter(tabId);
+  const current = await chrome.tabs.get(tabId).catch(() => null);
+  const alreadyLoaded =
+    current &&
+    current.status === "complete" &&
+    (targetUrl === "about:blank" || (current.url && current.url !== "about:blank"));
+  if (alreadyLoaded) {
+    waiter.finish();
+  } else {
+    await waiter.promise;
+  }
+  await settleAfterLoad(waitMs);
+}
+
+async function runReadPageScript(tabId, fnName, arg) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    files: ["read_page.js"],
+  });
+  const res = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: (name, payload) => {
+      const api = globalThis.__brevityReadPage;
+      if (!api || typeof api[name] !== "function") {
+        throw new Error(`read_page helper '${name}' unavailable`);
+      }
+      return api[name](payload);
+    },
+    args: [fnName, arg || {}],
+  });
+  return res && res[0] ? res[0].result : null;
+}
+
+function modifierNamesToBits(list) {
+  if (!Array.isArray(list)) {
+    return 0;
+  }
+  let bits = 0;
+  for (const raw of list) {
+    const k = String(raw || "").trim().toLowerCase();
+    if (k === "alt") bits |= 1;
+    else if (k === "ctrl" || k === "control") bits |= 2;
+    else if (k === "meta" || k === "cmd" || k === "command") bits |= 4;
+    else if (k === "shift") bits |= 8;
+  }
+  return bits;
+}
+
+async function clickResolvedTarget(tabId, debuggee, params) {
+  const p = params || {};
+  let cx = Number(p.x);
+  let cy = Number(p.y);
+  if (p.ref || p.selector) {
+    let target = await runReadPageScript(tabId, "resolveTarget", {
+      ref: p.ref,
+      selector: p.selector,
+    });
+    if (!target || !target.found) {
+      throw new Error(`Target not found: ${p.ref || p.selector}`);
+    }
+    let attempts = 0;
+    while (!target.in_band && attempts < 6) {
+      attempts += 1;
+      const vh = (target.viewport && target.viewport.height) || 800;
+      const vw = (target.viewport && target.viewport.width) || 1280;
+      const elemCenterY = target.rect.y + target.rect.h / 2;
+      const deltaY = Math.round(BrevityHumanize.clamp(elemCenterY - vh * 0.5, -720, 720));
+      if (Math.abs(deltaY) < 20) {
+        break;
+      }
+      const prevY = target.scroll ? target.scroll.y : 0;
+      const scrollX = Math.round(BrevityHumanize.randRange(vw * 0.35, vw * 0.65));
+      const scrollY = Math.round(BrevityHumanize.randRange(vh * 0.35, vh * 0.65));
+      await humanScrollWheel(tabId, debuggee, scrollX, scrollY, 0, deltaY);
+      await sleep(Math.round(BrevityHumanize.randRange(180, 320)));
+      target = await runReadPageScript(tabId, "resolveTarget", {
+        ref: p.ref,
+        selector: p.selector,
+      });
+      if (!target || !target.found) {
+        throw new Error(`Target lost after scroll: ${p.ref || p.selector}`);
+      }
+      if (target.scroll && target.scroll.y === prevY) {
+        break;
+      }
+    }
+    const pt = BrevityHumanize.pickClickPoint(target.rect);
+    cx = pt.x;
+    cy = pt.y;
+  }
+  if (!Number.isFinite(cx) || !Number.isFinite(cy)) {
+    throw new Error("Provide ref, selector, or numeric x and y");
+  }
+  const button = p.button === "right" ? "right" : p.button === "middle" ? "middle" : "left";
+  const clicks = Number(p.clicks) === 2 ? 2 : 1;
+  await humanMoveMouse(tabId, debuggee, cx, cy);
+  await sleep(Math.round(BrevityHumanize.randRange(50, 120)));
+  const ptr = getTabPointer(tabId);
+  for (let c = 1; c <= clicks; c++) {
+    await debuggerSendCommand(debuggee, "Input.dispatchMouseEvent", {
+      type: "mousePressed",
+      x: cx,
+      y: cy,
+      button,
+      clickCount: c,
+    });
+    ptr.x = cx;
+    ptr.y = cy;
+    ptr.lastPressAtMs = Date.now();
+    updateVisualCursor(tabId, "click", cx, cy);
+    await sleep(Math.round(BrevityHumanize.randRange(55, 130)));
+    await debuggerSendCommand(debuggee, "Input.dispatchMouseEvent", {
+      type: "mouseReleased",
+      x: cx,
+      y: cy,
+      button,
+      clickCount: c,
+    });
+    if (c < clicks) {
+      await sleep(Math.round(BrevityHumanize.randRange(60, 110)));
+    }
+  }
+  const fresh = await chrome.tabs.get(tabId).catch(() => null);
+  return {
+    clicked: true,
+    x: cx,
+    y: cy,
+    url: (fresh && fresh.url) || "",
+  };
+}
+
+async function handleBrevityAction(_clientId, method, params, sessionId) {
+  const p = params || {};
+  const action = method.slice("Brevity.".length);
+
+  switch (action) {
+    case "listTabs": {
+      const all = await chrome.tabs.query({});
+      const tabs = [];
+      for (const t of all) {
+        if (!t.id || !isDebuggableUrl(t.url || t.pendingUrl)) {
+          continue;
+        }
+        tabs.push({
+          tab_id: t.id,
+          window_id: t.windowId,
+          in_brevity_window: brevityWindowId !== null && t.windowId === brevityWindowId,
+          active: Boolean(t.active),
+          title: t.title || "",
+          url: t.url || t.pendingUrl || "about:blank",
+        });
+      }
+      return { tabs };
+    }
+
+    case "openTab": {
+      const url = typeof p.url === "string" && p.url.trim() ? p.url.trim() : "about:blank";
+      const tab = await openAgentTab(url, { active: true });
+      await waitTabLoaded(tab.id, url, p.wait_ms);
+      const fresh = await chrome.tabs.get(tab.id).catch(() => tab);
+      return {
+        tab_id: fresh.id,
+        url: fresh.url || fresh.pendingUrl || url,
+        title: fresh.title || "",
+      };
+    }
+
+    case "closeTab": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      await detachTab(tabId, true);
+      await chrome.tabs.remove(tabId).catch(() => {});
+      return { closed: true, tab_id: tabId };
+    }
+
+    case "navigate": {
+      const url = typeof p.url === "string" && p.url.trim() ? p.url.trim() : "";
+      if (!url) {
+        throw new Error("url is required");
+      }
+      const tabId = await resolveActionTabId(p, sessionId);
+      const waiter = createTabLoadWaiter(tabId);
+      try {
+        await chrome.tabs.update(tabId, { url });
+      } catch (err) {
+        waiter.finish();
+        throw err;
+      }
+      await waiter.promise;
+      await settleAfterLoad(p.wait_ms);
+      const fresh = await chrome.tabs.get(tabId).catch(() => ({ id: tabId, url, title: "" }));
+      return {
+        tab_id: fresh.id,
+        url: fresh.url || fresh.pendingUrl || url,
+        title: fresh.title || "",
+      };
+    }
+
+    case "readPage": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const data = await runReadPageScript(tabId, "extract", p);
+      return Object.assign({ tab_id: tabId }, data || {});
+    }
+
+    case "scrollRead": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const steps = BrevityHumanize.clamp(Math.round(Number(p.steps) || 3), 1, 15);
+      const dir = p.direction === "up" ? -1 : 1;
+      const dwellMin = BrevityHumanize.clamp(Math.round(Number(p.dwell_min_ms) || 1200), 200, 6000);
+      const dwellMax = BrevityHumanize.clamp(
+        Math.round(Number(p.dwell_max_ms) || Math.max(dwellMin, 3200)),
+        dwellMin,
+        6000,
+      );
+      const maxChars = BrevityHumanize.clamp(Math.round(Number(p.max_chars) || 16000), 200, 200000);
+
+      return enqueueTabInput(tabId, async () => {
+        const seen = new Set();
+        const collected = [];
+        const mergeSnap = (snap) => {
+          if (!snap || !Array.isArray(snap.items)) {
+            return;
+          }
+          for (const item of snap.items) {
+            if (!item || !item.key || seen.has(item.key)) {
+              continue;
+            }
+            seen.add(item.key);
+            collected.push({ text: item.text, links: item.links });
+          }
+        };
+
+        let lastSnap = await runReadPageScript(tabId, "collectItems", {
+          selector: p.selector,
+          item_selector: p.item_selector,
+        });
+        mergeSnap(lastSnap);
+
+        const vw = (lastSnap && lastSnap.viewport && lastSnap.viewport.width) || 1280;
+        const vh = (lastSnap && lastSnap.viewport && lastSnap.viewport.height) || 860;
+        const debuggee = await acquireActionDebugger(tabId);
+        let stepsCompleted = 0;
+
+        try {
+          const readX = Math.round(BrevityHumanize.randRange(vw * 0.38, vw * 0.68));
+          const readY = Math.round(BrevityHumanize.randRange(vh * 0.32, vh * 0.62));
+          await humanMoveMouse(tabId, debuggee, readX, readY);
+
+          for (let i = 0; i < steps; i++) {
+            const prevY = lastSnap && lastSnap.scroll ? lastSnap.scroll.y : 0;
+            const dist =
+              typeof p.distance_px === "number" && p.distance_px > 0
+                ? Math.round(p.distance_px)
+                : Math.round(BrevityHumanize.randRange(420, 760));
+            const ptr = getTabPointer(tabId);
+            await humanScrollWheel(tabId, debuggee, ptr.x, ptr.y, 0, dir * dist);
+            stepsCompleted += 1;
+
+            if (Math.random() < 0.65) {
+              const driftX = BrevityHumanize.clamp(
+                ptr.x + Math.round(BrevityHumanize.randRange(-70, 70)),
+                Math.round(vw * 0.2),
+                Math.round(vw * 0.8),
+              );
+              const driftY = BrevityHumanize.clamp(
+                ptr.y + Math.round(BrevityHumanize.randRange(-45, 45)),
+                Math.round(vh * 0.2),
+                Math.round(vh * 0.8),
+              );
+              await humanMoveMouse(tabId, debuggee, driftX, driftY);
+            }
+
+            await sleep(Math.round(BrevityHumanize.randRange(dwellMin, dwellMax)));
+            lastSnap = await runReadPageScript(tabId, "collectItems", {
+              selector: p.selector,
+              item_selector: p.item_selector,
+            });
+            mergeSnap(lastSnap);
+
+            const curScroll = lastSnap && lastSnap.scroll;
+            if (curScroll) {
+              if (dir > 0 && (curScroll.y >= curScroll.max_y - 4 || curScroll.y === prevY)) {
+                break;
+              }
+              if (dir < 0 && (curScroll.y <= 0 || curScroll.y === prevY)) {
+                break;
+              }
+            }
+          }
+        } finally {
+          scheduleActionDetach(tabId);
+        }
+
+        const pageSnap = await runReadPageScript(tabId, "extract", {
+          mode: "interactive",
+          selector: p.selector,
+        });
+        const joined = collected.map((c) => c.text).join("\n\n---\n\n");
+        const truncated = joined.length > maxChars;
+        return {
+          tab_id: tabId,
+          url: (pageSnap && pageSnap.url) || (lastSnap && lastSnap.url) || "",
+          title: (pageSnap && pageSnap.title) || (lastSnap && lastSnap.title) || "",
+          steps_completed: stepsCompleted,
+          scroll: (pageSnap && pageSnap.scroll) || (lastSnap && lastSnap.scroll) || {},
+          items: collected,
+          text: truncated ? joined.slice(0, maxChars) : joined,
+          truncated,
+          elements: (pageSnap && pageSnap.elements) || [],
+        };
+      });
+    }
+
+    case "click": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      return enqueueTabInput(tabId, async () => {
+        const debuggee = await acquireActionDebugger(tabId);
+        try {
+          return await clickResolvedTarget(tabId, debuggee, p);
+        } finally {
+          scheduleActionDetach(tabId);
+        }
+      });
+    }
+
+    case "type": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const text = String(p.text || "");
+      return enqueueTabInput(tabId, async () => {
+        const debuggee = await acquireActionDebugger(tabId);
+        try {
+          if (p.ref || p.selector) {
+            await clickResolvedTarget(tabId, debuggee, { ref: p.ref, selector: p.selector });
+            await sleep(Math.round(BrevityHumanize.randRange(120, 260)));
+          }
+          if (p.clear) {
+            const isMac = state.userAgent.includes("Mac OS X") || state.userAgent.includes("Macintosh");
+            const mod = isMac ? 4 : 2;
+            await withTransientFocus(tabId, debuggee, async () => {
+              await debuggerSendCommand(debuggee, "Input.dispatchKeyEvent", {
+                type: "rawKeyDown",
+                key: "a",
+                code: "KeyA",
+                modifiers: mod,
+                windowsVirtualKeyCode: 65,
+                nativeVirtualKeyCode: 65,
+                commands: ["SelectAll"],
+              });
+              await sleep(Math.round(BrevityHumanize.randRange(25, 55)));
+              await debuggerSendCommand(debuggee, "Input.dispatchKeyEvent", {
+                type: "keyUp",
+                key: "a",
+                code: "KeyA",
+                modifiers: mod,
+                windowsVirtualKeyCode: 65,
+                nativeVirtualKeyCode: 65,
+              });
+              await sleep(Math.round(BrevityHumanize.randRange(40, 90)));
+              const bs = BrevityHumanize.resolveKeySpec("Backspace", 0);
+              await dispatchPhysicalKey(debuggee, bs, Math.round(BrevityHumanize.randRange(25, 55)));
+            });
+            await sleep(Math.round(BrevityHumanize.randRange(60, 140)));
+          }
+          await humanTypeText(tabId, debuggee, text, 0);
+          if (p.press_enter) {
+            await sleep(Math.round(BrevityHumanize.randRange(90, 220)));
+            const enterSpec = BrevityHumanize.resolveKeySpec("Enter", 0);
+            await withTransientFocus(tabId, debuggee, () =>
+              dispatchPhysicalKey(debuggee, enterSpec, Math.round(BrevityHumanize.randRange(35, 85))),
+            );
+          }
+          return { typed: true, length: text.length };
+        } finally {
+          scheduleActionDetach(tabId);
+        }
+      });
+    }
+
+    case "scroll": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const dx = Number(p.dx) || 0;
+      const dy = p.dy === undefined ? 500 : Number(p.dy) || 0;
+      return enqueueTabInput(tabId, async () => {
+        const debuggee = await acquireActionDebugger(tabId);
+        try {
+          await humanScrollWheel(tabId, debuggee, p.x || 0, p.y || 0, dx, dy);
+        } finally {
+          scheduleActionDetach(tabId);
+        }
+        const snap = await runReadPageScript(tabId, "extract", { mode: "text", max_chars: 200 });
+        return { tab_id: tabId, scroll: (snap && snap.scroll) || {} };
+      });
+    }
+
+    case "key": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const key = String(p.key || "");
+      if (!key) {
+        throw new Error("key is required");
+      }
+      const modBits = modifierNamesToBits(p.modifiers);
+      const spec = BrevityHumanize.resolveKeySpec(key, modBits);
+      if (!spec) {
+        throw new Error(`Unsupported key: ${key}`);
+      }
+      return enqueueTabInput(tabId, async () => {
+        const debuggee = await acquireActionDebugger(tabId);
+        try {
+          await withTransientFocus(tabId, debuggee, () =>
+            dispatchPhysicalKey(debuggee, spec, Math.round(BrevityHumanize.randRange(35, 85))),
+          );
+          return { pressed: true, key };
+        } finally {
+          scheduleActionDetach(tabId);
+        }
+      });
+    }
+
+    case "screenshot": {
+      const tabId = await resolveActionTabId(p, sessionId);
+      const format = p.format === "jpeg" ? "jpeg" : "png";
+      const quality = BrevityHumanize.clamp(Math.round(Number(p.quality) || 85), 1, 100);
+      const fullPage = Boolean(p.full_page);
+      const tab = await chrome.tabs.get(tabId);
+
+      if (!fullPage && tab && tab.active && typeof tab.windowId === "number") {
+        try {
+          const capOpts = format === "jpeg" ? { format, quality } : { format };
+          const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, capOpts);
+          const comma = dataUrl.indexOf(",");
+          const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+          return {
+            tab_id: tabId,
+            format,
+            data_base64: b64,
+            width: tab.width || 0,
+            height: tab.height || 0,
+          };
+        } catch (_) {}
+      }
+
+      const debuggee = await acquireActionDebugger(tabId);
+      try {
+        const cdpParams = { format, captureBeyondViewport: fullPage };
+        if (format === "jpeg") {
+          cdpParams.quality = quality;
+        }
+        const res = await captureWithActivation(tabId, debuggee, "Page.captureScreenshot", cdpParams);
+        return {
+          tab_id: tabId,
+          format,
+          data_base64: (res && res.data) || "",
+          width: (tab && tab.width) || 0,
+          height: (tab && tab.height) || 0,
+        };
+      } finally {
+        scheduleActionDetach(tabId);
+      }
+    }
+
+    case "getSettings":
+      return {
+        humanize: state.humanize,
+        dedicated_window: state.dedicatedWindow,
+        show_cursor: state.showCursor,
+        paused: state.paused,
+        label: state.assignedLabel || state.label,
+      };
+
+    case "setSettings": {
+      if (typeof p.humanize === "boolean") state.humanize = p.humanize;
+      if (typeof p.dedicated_window === "boolean") state.dedicatedWindow = p.dedicated_window;
+      if (typeof p.show_cursor === "boolean") state.showCursor = p.show_cursor;
+      await chrome.storage.local.set({
+        humanize: state.humanize,
+        dedicatedWindow: state.dedicatedWindow,
+        showCursor: state.showCursor,
+      });
+      if (!state.humanize || !state.showCursor) {
+        await destroyAllVisualCursors();
+      }
+      sendStateUpdate();
+      return {
+        humanize: state.humanize,
+        dedicated_window: state.dedicatedWindow,
+        show_cursor: state.showCursor,
+        paused: state.paused,
+        label: state.assignedLabel || state.label,
+      };
+    }
+
+    default:
+      throw new Error(`Unsupported Brevity action: ${action}`);
+  }
 }
 
 async function handleRpcRequest(msg) {
@@ -876,9 +1924,12 @@ async function handleRpcRequest(msg) {
     return;
   }
   try {
-    const result = msg.session_id
-      ? await handleSessionCommand(msg.client_id, msg.session_id, msg.method, msg.params)
-      : await handleBrowserCommand(msg.client_id, msg.method, msg.params);
+    const result =
+      typeof msg.method === "string" && msg.method.startsWith("Brevity.")
+        ? await handleBrevityAction(msg.client_id, msg.method, msg.params, msg.session_id)
+        : msg.session_id
+          ? await handleSessionCommand(msg.client_id, msg.session_id, msg.method, msg.params)
+          : await handleBrowserCommand(msg.client_id, msg.method, msg.params);
     sendRaw({ t: "rpc_res", req_id: reqId, result: result || {} });
   } catch (err) {
     sendRaw({
@@ -968,6 +2019,36 @@ chrome.debugger.onEvent.addListener((source, method, params) => {
     entry.childSessions.delete(params.sessionId);
   }
   const sessionId = source.sessionId || rootSessionId(tabId);
+  if (
+    state.humanize &&
+    method === "Page.frameNavigated" &&
+    params &&
+    params.frame &&
+    !params.frame.parentId &&
+    entry.virtualRuntimeClients.size > 0
+  ) {
+    const navFrame = params.frame;
+    const navOrigin = navFrame.securityOrigin || navFrame.url || "://";
+    const dbg = source.sessionId ? { tabId, sessionId: source.sessionId } : { tabId };
+    void (async () => {
+      try {
+        const ctx = await ensureIsolatedWorld(tabId, dbg, navFrame.id, navOrigin);
+        if (!ctx) {
+          return;
+        }
+        const cur = attachedTabs.get(tabId);
+        if (!cur) {
+          return;
+        }
+        for (const cid of cur.virtualRuntimeClients) {
+          if (ctx.prevId !== null) {
+            emitEvent(cid, "Runtime.executionContextDestroyed", { executionContextId: ctx.prevId }, sessionId);
+          }
+          emitEvent(cid, "Runtime.executionContextCreated", buildContextCreatedParams(ctx), sessionId);
+        }
+      } catch (_) {}
+    })();
+  }
   for (const clientId of entry.clients) {
     emitEvent(clientId, method, params || {}, sessionId);
   }
@@ -979,10 +2060,14 @@ chrome.debugger.onDetach.addListener((source) => {
     return;
   }
   const entry = attachedTabs.get(tabId);
+  clearActionIdleTimer(tabId);
   if (!entry) {
     return;
   }
   attachedTabs.delete(tabId);
+  tabInputQueues.delete(tabId);
+  tabPointers.delete(tabId);
+  void destroyVisualCursor(tabId);
   const childIds = Array.from(entry.childSessions);
   for (const cid of childIds) {
     childSessionToTab.delete(cid);
@@ -1029,6 +2114,9 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (!tab) {
     return;
   }
+  if (changeInfo.status === "loading") {
+    cursorInjectedTabs.delete(tabId);
+  }
   const entry = attachedTabs.get(tabId);
   if (entry) {
     if (typeof tab.title === "string") entry.title = tab.title;
@@ -1045,6 +2133,10 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 chrome.tabs.onRemoved.addListener((tabId) => {
   const entry = attachedTabs.get(tabId);
+  clearActionIdleTimer(tabId);
+  tabInputQueues.delete(tabId);
+  tabPointers.delete(tabId);
+  cursorInjectedTabs.delete(tabId);
   if (entry) {
     attachedTabs.delete(tabId);
     for (const cid of entry.childSessions) {
@@ -1061,6 +2153,12 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   }
   for (const dc of clientDiscover) {
     emitEvent(dc, "Target.targetDestroyed", { targetId: tabTargetId(tabId) });
+  }
+});
+
+chrome.windows.onRemoved.addListener((winId) => {
+  if (winId === brevityWindowId) {
+    brevityWindowId = null;
   }
 });
 
@@ -1154,8 +2252,32 @@ chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
         browserName: state.browserName,
         isDefault: state.isDefault,
         paused: state.paused,
+        humanize: state.humanize,
+        dedicatedWindow: state.dedicatedWindow,
+        showCursor: state.showCursor,
         lastError: state.lastError,
         attachedTabs: attachedTabsSummary(),
+      });
+      return;
+    }
+    if (req.type === "set_settings") {
+      if (typeof req.humanize === "boolean") state.humanize = req.humanize;
+      if (typeof req.dedicatedWindow === "boolean") state.dedicatedWindow = req.dedicatedWindow;
+      if (typeof req.showCursor === "boolean") state.showCursor = req.showCursor;
+      await chrome.storage.local.set({
+        humanize: state.humanize,
+        dedicatedWindow: state.dedicatedWindow,
+        showCursor: state.showCursor,
+      });
+      if (!state.humanize || !state.showCursor) {
+        await destroyAllVisualCursors();
+      }
+      sendStateUpdate();
+      sendResponse({
+        ok: true,
+        humanize: state.humanize,
+        dedicatedWindow: state.dedicatedWindow,
+        showCursor: state.showCursor,
       });
       return;
     }
@@ -1164,6 +2286,7 @@ chrome.runtime.onMessage.addListener((req, _sender, sendResponse) => {
       await chrome.storage.local.set({ paused: state.paused });
       if (state.paused) {
         await detachAllTabs();
+        await destroyAllVisualCursors();
       }
       sendStateUpdate();
       updateBadge();

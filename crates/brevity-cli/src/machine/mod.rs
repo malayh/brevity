@@ -1,4 +1,5 @@
 pub mod attach;
+pub mod browse_cli;
 pub mod browser;
 pub mod browser_bridge;
 pub mod browser_ext;
