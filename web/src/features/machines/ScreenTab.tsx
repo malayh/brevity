@@ -1,4 +1,12 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type MouseEvent,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -35,6 +43,7 @@ import {
   sendScreenInputApi,
   type MachineDetailResponse,
 } from "./api";
+import type { VncCanvasHandle } from "./VncCanvas";
 
 const LazyVnc = lazy(() =>
   import("./VncCanvas").then((m) => ({ default: m.VncCanvas })),
@@ -52,6 +61,7 @@ export function ScreenTab({
   const { me } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const vncRef = useRef<VncCanvasHandle>(null);
 
   const online = detail.status === "online";
   const hasScreen = detail.offered_capabilities.includes("machine:screen:read");
@@ -74,6 +84,7 @@ export function ScreenTab({
   const [controlEnabled, setControlEnabled] = useState(false);
   const [reconnectSeq, setReconnectSeq] = useState(0);
   const [vncError, setVncError] = useState<string | null>(null);
+  const [snapClipOpen, setSnapClipOpen] = useState(false);
 
   const [shotUrl, setShotUrl] = useState<string | null>(null);
   const [shotDims, setShotDims] = useState({ w: 0, h: 0 });
@@ -90,6 +101,7 @@ export function ScreenTab({
     setControlEnabled(false);
     setVncError(null);
     setLastInput(null);
+    setSnapClipOpen(false);
   }, [detail.slug]);
 
   const screenLease = detail.leases.find((l) => l.surface === "screen" || l.surface === "all");
@@ -156,7 +168,11 @@ export function ScreenTab({
     return { x: Math.max(0, Math.min(w - 1, x)), y: Math.max(0, Math.min(h - 1, y)) };
   };
 
-  const handleShotClick = async (e: MouseEvent<HTMLImageElement>, action: "click" | "double_click", button = "left") => {
+  const handleShotClick = async (
+    e: MouseEvent<HTMLImageElement>,
+    action: "click" | "double_click",
+    button = "left",
+  ) => {
     if (!controlEnabled || !canControlHost) {
       toast.push("Switch to Control mode to send mouse clicks", "warn");
       return;
@@ -198,33 +214,48 @@ export function ScreenTab({
     }
   };
 
-  const handlePullClipboard = async () => {
+  const handlePullClipboard = async (): Promise<string | null> => {
     setClipBusy(true);
     try {
       const txt = await getClipboardApi(tenant, detail.slug);
       setClipText(txt);
       toast.push(`Read ${txt.length} chars from remote clipboard`);
+      return txt;
     } catch (err) {
       toast.push(err instanceof Error ? err.message : "Clipboard read failed", "error");
+      return null;
     } finally {
       setClipBusy(false);
     }
   };
 
-  const handlePushClipboard = async () => {
+  const handlePushClipboard = async (): Promise<boolean> => {
     if (clipText.length > MAX_CLIPBOARD_CHARS) {
       toast.push("Clipboard text exceeds 1 MiB limit", "error");
-      return;
+      return false;
     }
     setClipBusy(true);
     try {
       await putClipboardApi(tenant, detail.slug, clipText);
       toast.push("Updated remote clipboard");
+      return true;
     } catch (err) {
       toast.push(err instanceof Error ? err.message : "Clipboard write failed", "error");
+      return false;
     } finally {
       setClipBusy(false);
     }
+  };
+
+  const toggleControl = () => {
+    if (!canControlHost) return;
+    setVncError(null);
+    setControlEnabled((v) => !v);
+  };
+
+  const triggerReconnect = () => {
+    setVncError(null);
+    setReconnectSeq((n) => n + 1);
   };
 
   if (!online) {
@@ -235,10 +266,63 @@ export function ScreenTab({
     );
   }
 
+  const clipboardCard = (
+    <Card className="flex h-fit flex-col gap-3 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-semibold">
+          <Clipboard className="h-4 w-4 text-brand-fg" />
+          <span>Remote clipboard</span>
+        </div>
+        <Badge variant={hasClipboard ? "ok" : "neutral"} className="font-mono text-[10px]">
+          {hasClipboard ? "enabled" : "off"}
+        </Badge>
+      </div>
+      {!hasClipboard ? (
+        <p className="text-fg-muted">
+          Clipboard access is disabled in <code className="font-mono">machine.toml</code>.
+        </p>
+      ) : (
+        <>
+          <Textarea
+            rows={8}
+            value={clipText}
+            onChange={(e) => setClipText(e.target.value)}
+            placeholder="Click Read to pull remote clipboard or enter text to push..."
+            className="font-mono text-xs"
+          />
+          <div className="flex items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="flex-1"
+              disabled={clipBusy}
+              onClick={() => void handlePullClipboard()}
+            >
+              Read (GET)
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              className="flex-1"
+              disabled={clipBusy}
+              onClick={() => void handlePushClipboard()}
+            >
+              Push (PUT)
+            </Button>
+          </div>
+          <div className="text-[11px] text-fg-muted">
+            UTF-8 text up to 1 MiB. Writing respects active <code className="font-mono">all</code>{" "}
+            leases.
+          </div>
+        </>
+      )}
+    </Card>
+  );
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-xs">
-      <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_290px]">
-        <div className="flex min-h-0 flex-col gap-3">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs sm:gap-4 sm:p-4">
+      <div className="grid min-h-0 min-w-0 flex-1 gap-4 xl:grid-cols-[minmax(0,1fr)_290px]">
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5 sm:gap-3">
           {!hasScreen ? (
             <Card className="grid min-h-[260px] flex-1 place-items-center p-6 text-center text-fg-muted">
               <div className="space-y-1.5">
@@ -280,11 +364,11 @@ export function ScreenTab({
                       <TabsTrigger value="vnc" disabled={!vncSupported}>
                         Live VNC
                       </TabsTrigger>
-                      <TabsTrigger value="snapshot">Snapshot + Input</TabsTrigger>
+                      <TabsTrigger value="snapshot">Snapshot</TabsTrigger>
                     </TabsList>
                   </Tabs>
                   {info && (
-                    <Badge variant="neutral" className="font-mono">
+                    <Badge variant="neutral" className="hidden font-mono sm:inline-flex">
                       {info.width}×{info.height} · {info.backend}
                     </Badge>
                   )}
@@ -300,30 +384,38 @@ export function ScreenTab({
                         ? "Host machine has allow_control = false in machine.toml"
                         : undefined
                     }
-                    onClick={() => {
-                      setVncError(null);
-                      setControlEnabled((v) => !v);
-                    }}
+                    onClick={toggleControl}
                   >
                     {controlEnabled ? <MousePointerClick /> : <Eye />}
-                    {controlEnabled ? "Control active" : "View-only (safe)"}
+                    <span>{controlEnabled ? "Control active" : "View-only"}</span>
                   </Button>
-                  {mode === "vnc" ? (
+
+                  <Button
+                    variant={snapClipOpen && mode === "snapshot" ? "selected" : "secondary"}
+                    size="xs"
+                    className="xl:hidden"
+                    onClick={() => {
+                      if (mode === "vnc" && vncSupported) vncRef.current?.toggleClipboard();
+                      else setSnapClipOpen((v) => !v);
+                    }}
+                  >
+                    <Clipboard />
+                    <span className="hidden sm:inline">Clipboard</span>
+                  </Button>
+
+                  {mode === "vnc" && vncSupported ? (
                     <Button
                       variant="secondary"
                       size="xs"
-                      onClick={() => {
-                        setVncError(null);
-                        setReconnectSeq((n) => n + 1);
-                      }}
+                      onClick={triggerReconnect}
                     >
                       <RefreshCw />
-                      Reconnect
+                      <span className="hidden sm:inline">Reconnect</span>
                     </Button>
                   ) : (
                     <>
                       <Select value={String(pollMs)} onValueChange={(v) => setPollMs(Number(v))}>
-                        <SelectTrigger uiSize="sm" aria-label="Auto refresh" className="w-28">
+                        <SelectTrigger uiSize="sm" aria-label="Auto refresh" className="w-24 sm:w-28">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -339,7 +431,7 @@ export function ScreenTab({
                         onClick={() => void captureShot()}
                       >
                         <Camera />
-                        Capture
+                        <span>Capture</span>
                       </Button>
                     </>
                   )}
@@ -380,26 +472,37 @@ export function ScreenTab({
               {mode === "vnc" && vncSupported ? (
                 <Suspense
                   fallback={
-                    <Card className="grid min-h-[360px] flex-1 place-items-center text-fg-muted">
+                    <Card className="grid min-h-[300px] flex-1 place-items-center text-fg-muted sm:min-h-[360px]">
                       Loading VNC client...
                     </Card>
                   }
                 >
                   <LazyVnc
+                    ref={vncRef}
                     tenant={tenant}
                     slug={detail.slug}
                     viewOnly={!controlEnabled}
+                    canControlHost={canControlHost}
+                    onToggleControl={toggleControl}
                     reconnectSeq={reconnectSeq}
+                    onReconnect={triggerReconnect}
+                    hasClipboard={hasClipboard}
+                    clipText={clipText}
+                    onClipTextChange={setClipText}
+                    clipBusy={clipBusy}
+                    onPullClipboard={handlePullClipboard}
+                    onPushClipboard={handlePushClipboard}
+                    vncError={vncError}
                     onError={(msg) => setVncError(msg)}
                   />
                 </Suspense>
               ) : (
-                <Card className="flex min-h-[340px] flex-1 flex-col overflow-hidden">
+                <Card className="flex min-h-[300px] flex-1 flex-col overflow-hidden sm:min-h-[340px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-raised px-3 py-1.5">
-                    <span className="font-mono text-[11px] text-fg-secondary">
-                      {lastInput || "Click snapshot to send pointer events when Control is active"}
+                    <span className="min-w-0 truncate font-mono text-[11px] text-fg-secondary">
+                      {lastInput || "Tap snapshot to send clicks when Control is active"}
                     </span>
-                    <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-1">
                       {[
                         ["Esc", ["Escape"]],
                         ["Enter", ["Enter"]],
@@ -468,59 +571,15 @@ export function ScreenTab({
                   </form>
                 </Card>
               )}
+
+              {mode === "snapshot" && snapClipOpen && (
+                <div className="xl:hidden">{clipboardCard}</div>
+              )}
             </>
           )}
         </div>
 
-        <Card className="flex h-fit flex-col gap-3 p-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 font-semibold">
-              <Clipboard className="h-4 w-4 text-brand-fg" />
-              <span>Remote clipboard</span>
-            </div>
-            <Badge variant={hasClipboard ? "ok" : "neutral"} className="font-mono text-[10px]">
-              {hasClipboard ? "enabled" : "off"}
-            </Badge>
-          </div>
-          {!hasClipboard ? (
-            <p className="text-fg-muted">
-              Clipboard access is disabled in <code className="font-mono">machine.toml</code>.
-            </p>
-          ) : (
-            <>
-              <Textarea
-                rows={8}
-                value={clipText}
-                onChange={(e) => setClipText(e.target.value)}
-                placeholder="Click Read to pull remote clipboard or enter text to push..."
-                className="font-mono text-xs"
-              />
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="flex-1"
-                  disabled={clipBusy}
-                  onClick={() => void handlePullClipboard()}
-                >
-                  Read (GET)
-                </Button>
-                <Button
-                  variant="default"
-                  size="sm"
-                  className="flex-1"
-                  disabled={clipBusy}
-                  onClick={() => void handlePushClipboard()}
-                >
-                  Push (PUT)
-                </Button>
-              </div>
-              <div className="text-[11px] text-fg-muted">
-                UTF-8 text up to 1 MiB. Writing respects active <code className="font-mono">all</code> leases.
-              </div>
-            </>
-          )}
-        </Card>
+        <div className="hidden xl:block">{clipboardCard}</div>
       </div>
     </div>
   );

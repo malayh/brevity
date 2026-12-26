@@ -212,7 +212,7 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - [x] Update `DialogContent`, `SheetContent`, `PopoverContent`, and `ToastProvider` for narrow screens
   - [x] Polish `OverviewPage` mobile spacing and run `npm --prefix web run build`
 
-### Phase 2 — VNC Fullscreen, Mobile Touch Controls, and Floating HUD · deps: P1 · IN PROGRESS
+### Phase 2 — VNC Fullscreen, Mobile Touch Controls, and Floating HUD · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - [web/src/types/novnc.d.ts](file:///home/malay/Code/brevity/web/src/types/novnc.d.ts): add type declarations for `clipViewport`, `dragViewport`, `showDotCursor`, `focusOnClick`, `sendKey`, `clipboardPasteFrom`, `focus`, and `blur`.
@@ -224,13 +224,13 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - Open `Machines -> vd1 -> Screen` at `1440x900` during an active VNC session. Enter and exit fullscreen and verify zero WebSocket reconnects (`status` stays `connected` with no new `ws-ticket` call). Verify HUD controls, Clipboard drawer, and `View-only` -> `Control` toggle work inside native fullscreen.
   - Test at `390x844` touch emulation and with CSS fallback fullscreen. Verify `Fit` / `1:1` zoom switches cleanly. Verify `Trackpad` moves the cursor and clicks without leaving `#noVNC_mouse_capture_elem` stuck visible. Verify `Keyboard` sends typed text, `Backspace`, `Enter`, and auto-releasing sticky `Ctrl` combos.
 - **Checklist:**
-  - [ ] Extend `web/src/types/novnc.d.ts` with public RFB methods and properties
-  - [ ] Build `web/src/features/machines/vncInput.ts` with keysym mapping and capture-safe pointer helpers
-  - [ ] Implement in-place fullscreen, zoom modes, Trackpad overlay, floating HUD, keyboard proxy, sticky extra keys, and inline clipboard inside `VncCanvas.tsx`
-  - [ ] Update `ScreenTab.tsx` layout (`xl:` clipboard column, fullscreen trigger, mobile toolbar)
-  - [ ] Verify live against `vd1` on desktop and mobile viewport and run `npm --prefix web run build`
+  - [x] Extend `web/src/types/novnc.d.ts` with public RFB methods and properties
+  - [x] Build `web/src/features/machines/vncInput.ts` with keysym mapping and capture-safe pointer helpers
+  - [x] Implement in-place fullscreen, zoom modes, Trackpad overlay, floating HUD, keyboard proxy, sticky extra keys, and inline clipboard inside `VncCanvas.tsx`
+  - [x] Update `ScreenTab.tsx` layout (`xl:` clipboard column, fullscreen trigger, mobile toolbar)
+  - [x] Verify live against `vd1` on desktop and mobile viewport and run `npm --prefix web run build`
 
-### Phase 3 — Responsive Machines Fleet, Mobile Terminal, and Machine Tabs · deps: P1, P2 · —
+### Phase 3 — Responsive Machines Fleet, Mobile Terminal, and Machine Tabs · deps: P1, P2 · IN PROGRESS
 
 - **Deliverables:**
   - [web/src/features/machines/MachinesPage.tsx](file:///home/malay/Code/brevity/web/src/features/machines/MachinesPage.tsx): replace `min-[960px]:` with `lg:`. On `< lg`, show the full-screen fleet list at `/:tenant/machines` by disabling `filteredMachines[0]` auto-selection when `!isDesktop`. Hide the inline fleet `<aside>` on detail and tokens routes, add a Back button and fleet switcher `Sheet`, and shorten mobile header and tab labels.
@@ -315,6 +315,7 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
 - **VNC Trackpad sensitivity multiplier:** Default is `1.35x` (`1:1` and `Fit`). Implementer should keep this as a single constant in `vncInput.ts` so tuning or exposing a slider later needs no architecture change.
 - **Fullscreen HUD auto-collapse delay:** Default is `2500ms` of pointer/touch inactivity after entering fullscreen (paused while any HUD drawer, keyboard bar, or extra-keys strip is open). Implementer may keep this static without adding a settings toggle.
 - **Persistent mobile view preference on `CalendarView`:** Default resets to `Agenda` on `< md` and `Month` on `>= md` per mount without persisting to `localStorage`.
+- **Follow-up (backend out of scope):** `ViewOnlyRfbFilter` in [rfb.rs:436](file:///home/malay/Code/brevity/crates/brevity-cli/src/machine/rfb.rs#L436) disconnects TigerVNC `view_only` sessions after ~1.5s when extended RFB frames arrive (`Control` mode stays stably connected via raw `pump_bidirectional`). Fix in a separate `brevity-cli` task.
 
 ---
 
