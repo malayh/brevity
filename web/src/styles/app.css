@@ -133,6 +133,22 @@
 html, body, #root {
   height: 100%;
   margin: 0;
+  overflow: hidden;
+}
+
+.brv-safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+.brv-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.brv-safe-inset {
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
 }
 
 body {

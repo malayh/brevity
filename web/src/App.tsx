@@ -17,7 +17,7 @@ function RequireTenantUser({ children }: { children: React.ReactNode }) {
   }
   if (isLoading) {
     return (
-      <div className="grid h-screen place-items-center bg-canvas text-xs text-fg-muted">
+      <div className="grid h-dvh place-items-center bg-canvas text-xs text-fg-muted">
         Loading workspace...
       </div>
     );

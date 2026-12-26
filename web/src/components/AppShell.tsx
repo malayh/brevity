@@ -156,7 +156,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </nav>
 
-      <div className="flex flex-col gap-2 border-t border-line-subtle p-2.5">
+      <div className="flex flex-col gap-2 border-t border-line-subtle p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
         <Tabs value={theme} onValueChange={(v) => setTheme(v === "light" ? "light" : "dark")}>
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="dark" className="w-full">
@@ -207,30 +207,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-canvas text-fg">
+    <div className="flex h-dvh overflow-hidden bg-canvas text-fg">
       <aside className="hidden w-[236px] shrink-0 border-r border-line-subtle md:flex md:flex-col">
         {sidebarInner}
       </aside>
 
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent side="left" hideClose className="w-[236px] p-0 md:hidden">
+        <SheetContent side="left" hideClose className="w-[min(280px,85vw)] p-0 md:hidden">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           {sidebarInner}
         </SheetContent>
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-[46px] shrink-0 items-center gap-2 border-b border-line-subtle bg-surface px-3 md:hidden">
+        <header className="flex min-h-[44px] shrink-0 items-center gap-2 border-b border-line-subtle bg-surface px-3 pt-[env(safe-area-inset-top)] md:hidden">
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="icon"
             onClick={() => setDrawerOpen(true)}
             aria-label="Open navigation"
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <img src="/assets/brevity-icon.svg" alt="" className="h-5 w-5" />
-          <span className="truncate text-xs font-semibold">{tenant}</span>
+          <img src="/assets/brevity-icon.svg" alt="" className="h-5 w-5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold">{tenant}</span>
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>

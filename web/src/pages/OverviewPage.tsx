@@ -78,8 +78,8 @@ export function OverviewPage() {
   );
 
   return (
-    <div className="flex-1 overflow-y-auto p-6">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6">
+    <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+      <div className="mx-auto flex max-w-5xl flex-col gap-4 sm:gap-6">
         <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
           <div>
             <div className="flex items-center gap-2">
@@ -212,27 +212,27 @@ export function OverviewPage() {
               <Table>
                 <TableHeader>
                   <TableRow className="hover:bg-transparent">
-                    <TableHead className="px-4">Surface</TableHead>
-                    <TableHead className="px-4">App</TableHead>
-                    <TableHead className="px-4">Action</TableHead>
-                    <TableHead className="px-4">Resource</TableHead>
-                    <TableHead className="px-4">Actor</TableHead>
-                    <TableHead className="px-4">Status</TableHead>
+                    <TableHead className="px-3 sm:px-4">Surface</TableHead>
+                    <TableHead className="px-3 sm:px-4">App</TableHead>
+                    <TableHead className="px-3 sm:px-4">Action</TableHead>
+                    <TableHead className="px-3 sm:px-4">Resource</TableHead>
+                    <TableHead className="px-3 sm:px-4">Actor</TableHead>
+                    <TableHead className="px-3 sm:px-4">Status</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {auditRows.slice(0, 10).map((row) => (
                     <TableRow key={row.id} className="last:border-b-0">
-                      <TableCell className="px-4 font-mono text-fg-secondary">{row.surface}</TableCell>
-                      <TableCell className="px-4 font-mono text-fg-muted">
+                      <TableCell className="px-3 font-mono text-fg-secondary sm:px-4">{row.surface}</TableCell>
+                      <TableCell className="px-3 font-mono text-fg-muted sm:px-4">
                         {row.app_slug || "—"}
                       </TableCell>
-                      <TableCell className="px-4 font-medium">{row.action}</TableCell>
-                      <TableCell className="px-4 font-mono text-fg-secondary">{row.resource}</TableCell>
-                      <TableCell className="px-4 font-mono text-fg-muted">
+                      <TableCell className="px-3 font-medium sm:px-4">{row.action}</TableCell>
+                      <TableCell className="px-3 font-mono text-fg-secondary sm:px-4">{row.resource}</TableCell>
+                      <TableCell className="px-3 font-mono text-fg-muted sm:px-4">
                         {row.agent_id ? `agent:${row.agent_id}` : row.user_id ? "user" : "system"}
                       </TableCell>
-                      <TableCell className="px-4 font-mono">{row.status_code}</TableCell>
+                      <TableCell className="px-3 font-mono sm:px-4">{row.status_code}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

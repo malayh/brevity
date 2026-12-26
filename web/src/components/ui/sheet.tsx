@@ -23,7 +23,7 @@ SheetOverlay.displayName = DialogPrimitive.Overlay.displayName;
 const SheetContent = React.forwardRef<
   React.ComponentRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
-    side?: "right" | "left";
+    side?: "right" | "left" | "bottom";
     hideClose?: boolean;
   }
 >(({ side = "right", hideClose = false, className, children, ...props }, ref) => (
@@ -32,10 +32,12 @@ const SheetContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed inset-y-0 z-50 flex h-full w-full flex-col bg-surface text-fg brv-overlay-shadow outline-none",
+        "fixed z-50 flex flex-col bg-surface text-fg brv-overlay-shadow outline-none",
         side === "right"
-          ? "right-0 max-w-[480px] border-l border-line"
-          : "left-0 max-w-[260px] border-r border-line",
+          ? "inset-y-0 right-0 h-dvh w-full max-w-full border-l border-line sm:max-w-[480px]"
+          : side === "left"
+            ? "inset-y-0 left-0 h-dvh w-full max-w-[min(280px,85vw)] border-r border-line"
+            : "inset-x-0 bottom-0 max-h-[85dvh] w-full rounded-t-[10px] border-t border-line pb-[env(safe-area-inset-bottom)]",
         className,
       )}
       {...props}
@@ -70,7 +72,7 @@ function SheetFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={cn(
-        "flex items-center justify-between gap-2 border-t border-line-subtle px-4 py-3",
+        "flex flex-wrap items-center justify-between gap-2 border-t border-line-subtle px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         className,
       )}
       {...props}

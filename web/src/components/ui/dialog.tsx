@@ -29,7 +29,7 @@ const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "fixed top-1/2 left-1/2 z-50 flex max-h-[90vh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[8px] border border-line bg-overlay text-fg brv-overlay-shadow outline-none",
+        "fixed top-1/2 left-1/2 z-50 flex max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[8px] border border-line bg-overlay text-fg brv-overlay-shadow outline-none",
         className,
       )}
       {...props}
@@ -64,7 +64,7 @@ function DialogFooter({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
   return (
     <div
       className={cn(
-        "flex items-center justify-end gap-2 border-t border-line-subtle px-4 py-3",
+        "flex flex-wrap items-center justify-end gap-2 border-t border-line-subtle px-4 py-3",
         className,
       )}
       {...props}
