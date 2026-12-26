@@ -247,7 +247,7 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - [x] Fix overflow and modal grids in `OverviewTab.tsx`, `ServicesTab.tsx`, and `JoinTokensPanel.tsx`
   - [x] Verify live on `vd1` at `390x844` and `1440x900` and run `npm --prefix web run build`
 
-### Phase 4 — Responsive Files, Machine Files, and Blobs Workspaces · deps: P1 · IN PROGRESS
+### Phase 4 — Responsive Files, Machine Files, and Blobs Workspaces · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - [web/src/components/MonacoCodeEditor.tsx](file:///home/malay/Code/brevity/web/src/components/MonacoCodeEditor.tsx): pass `renderSideBySide: isDesktop` in `MonacoDiffViewer` so `412` conflict diffs render inline on `< lg`.
@@ -260,14 +260,14 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - At `390x844`, open `Files`, `Blobs`, and `Machines -> vd1 -> Remote Files`. Verify no empty preview box occupies the bottom half and zero horizontal page overflow occurs. Verify `Directories` / `Buckets` drawers navigate and close on selection, and tapping a file opens full-height preview/Monaco with a working Back button.
   - At `1440x900`, verify 3-column (`Files`/`Blobs`) and 2-column (`Machine Files`) split panes work unchanged.
 - **Checklist:**
-  - [ ] Switch `MonacoDiffViewer` to inline diff on `< lg`
-  - [ ] Add `onBack` mobile preview header support and compact toolbar to `FilePreviewEditor.tsx`
-  - [ ] Refactor `FilesPage.tsx` to `lg:` desktop split and `< lg` directory drawer + full-height preview swap
-  - [ ] Refactor `MachineFilesTab.tsx` to `< lg` full-height preview swap and responsive table
-  - [ ] Refactor `BlobsPage.tsx` to `lg:` desktop split and `< lg` buckets drawer + full-height preview swap
-  - [ ] Verify at `390x844` and `1440x900` and run `npm --prefix web run build`
+  - [x] Switch `MonacoDiffViewer` to inline diff on `< lg`
+  - [x] Add `onBack` mobile preview header support and compact toolbar to `FilePreviewEditor.tsx`
+  - [x] Refactor `FilesPage.tsx` to `lg:` desktop split and `< lg` directory drawer + full-height preview swap
+  - [x] Refactor `MachineFilesTab.tsx` to `< lg` full-height preview swap and responsive table
+  - [x] Refactor `BlobsPage.tsx` to `lg:` desktop split and `< lg` buckets drawer + full-height preview swap
+  - [x] Verify at `390x844` and `1440x900` and run `npm --prefix web run build`
 
-### Phase 5 — Responsive Database Views, SQL Console, ERD, and Modals · deps: P1 · —
+### Phase 5 — Responsive Database Views, SQL Console, ERD, and Modals · deps: P1 · IN PROGRESS
 
 - **Deliverables:**
   - [web/src/features/db/DbPage.tsx](file:///home/malay/Code/brevity/web/src/features/db/DbPage.tsx): replace `min-[960px]:` with `lg:`. On `< lg`, move Schemas/Tables/Views/Tools into a left `Sheet` (`Tables` button), group `Import`, `CSV`, and `JSON` into a `More` dropdown on `< sm`, make search `w-full sm:w-56`, and clamp the Sort popover width (`w-[min(20rem,calc(100vw-1.5rem))]`).

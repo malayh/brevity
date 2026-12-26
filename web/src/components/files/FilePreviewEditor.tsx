@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeft,
   Download,
   Eye,
   FileArchive,
@@ -73,6 +74,7 @@ export function FilePreviewPane({
   readOnly = false,
   expanded,
   onToggleExpand,
+  onBack,
   onSaved,
   presignFile,
   readTextFile,
@@ -84,6 +86,7 @@ export function FilePreviewPane({
   readOnly?: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
+  onBack?: () => void;
   onSaved: () => void;
   presignFile: (targetPath: string) => Promise<{ signedUrl: string; downloadUrl: string }>;
   readTextFile: (targetPath: string) => Promise<{ content: string; etag: string | null }>;
@@ -191,7 +194,18 @@ export function FilePreviewPane({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          {onBack && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onBack}
+              aria-label="Back to files"
+              title="Back to files"
+            >
+              <ArrowLeft />
+            </Button>
+          )}
           <span className="truncate font-mono text-xs font-semibold">{path}</span>
           {readOnly ? (
             <Badge variant="neutral">
@@ -204,7 +218,7 @@ export function FilePreviewPane({
           )}
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {effectiveKind === "text" && (
             <>
               <Button
@@ -218,6 +232,7 @@ export function FilePreviewPane({
               <Button
                 variant={minimap ? "selected" : "ghost"}
                 size="xs"
+                className="hidden sm:inline-flex"
                 onClick={() => setMinimap((v) => !v)}
               >
                 Map
@@ -249,18 +264,20 @@ export function FilePreviewPane({
             <Button variant="secondary" size="sm" asChild>
               <a href={signed.downloadUrl} download={file.name}>
                 <Download />
-                Download
+                <span className="hidden sm:inline">Download</span>
               </a>
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={onToggleExpand}
-            title={expanded ? "Restore split" : "Expand pane"}
-          >
-            {expanded ? <Minimize2 /> : <Maximize2 />}
-          </Button>
+          {!onBack && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onToggleExpand}
+              title={expanded ? "Restore split" : "Expand pane"}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
+            </Button>
+          )}
         </div>
       </div>
 

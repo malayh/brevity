@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/table";
 import { formatBytes, formatEpoch } from "@/lib/files";
 import { useToast } from "@/lib/toast";
+import { useIsDesktop } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
   deleteMachineFsApi,
@@ -54,6 +55,7 @@ export function MachineFilesTab({
 }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const isDesktop = useIsDesktop();
   const uploadRef = useRef<HTMLInputElement>(null);
 
   const online = detail.status === "online";
@@ -184,107 +186,128 @@ export function MachineFilesTab({
   }
 
   const crumbs = subDir ? subDir.split("/") : [];
+  const showMobilePreview = !isDesktop && Boolean(selectedFile && selectedPath);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {detail.fs_roots.map((r) => (
-            <button
-              key={r.name}
-              type="button"
-              onClick={() => {
-                setRootName(r.name);
-                setSubDir("");
-                setSelectedFile(null);
-                setSelectedPath(null);
-                setCheckedNames(new Set());
-              }}
-              className={cn(
-                "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-xs transition-colors",
-                activeRoot.name === r.name
-                  ? "border-brand-border bg-selected font-medium text-fg"
-                  : "border-line bg-raised text-fg-secondary hover:text-fg",
-              )}
-            >
-              <span>{r.name}</span>
-              <span className="text-[10px] opacity-75">{r.read_only ? "RO" : "RW"}</span>
-            </button>
-          ))}
+      {!showMobilePreview && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-3 py-2 text-xs sm:px-4">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {detail.fs_roots.map((r) => (
+              <button
+                key={r.name}
+                type="button"
+                onClick={() => {
+                  setRootName(r.name);
+                  setSubDir("");
+                  setSelectedFile(null);
+                  setSelectedPath(null);
+                  setCheckedNames(new Set());
+                }}
+                className={cn(
+                  "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-[6px] border px-2.5 font-mono text-xs transition-colors",
+                  activeRoot.name === r.name
+                    ? "border-brand-border bg-selected font-medium text-fg"
+                    : "border-line bg-raised text-fg-secondary hover:text-fg",
+                )}
+              >
+                <span>{r.name}</span>
+                <span className="text-[10px] opacity-75">{r.read_only ? "RO" : "RW"}</span>
+              </button>
+            ))}
 
-          <nav className="ml-2 flex flex-wrap items-center gap-1 text-fg-secondary" aria-label="Remote path">
+            <nav className="flex flex-wrap items-center gap-1 text-fg-secondary sm:ml-2" aria-label="Remote path">
+              <Button
+                variant="ghost"
+                size="xs"
+                onClick={() => setSubDir("")}
+                className={crumbs.length === 0 ? "font-semibold text-fg" : ""}
+              >
+                {isDirectRoot ? "/" : `/${activeRoot.name}`}
+              </Button>
+              {crumbs.map((seg, idx) => {
+                const target = crumbs.slice(0, idx + 1).join("/");
+                return (
+                  <span key={target} className="inline-flex items-center gap-1">
+                    <ChevronRight className="h-3 w-3 text-fg-muted" />
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setSubDir(target)}
+                      className={idx === crumbs.length - 1 ? "font-semibold text-fg" : ""}
+                    >
+                      {seg}
+                    </Button>
+                  </span>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {readOnly ? (
+              <Badge variant="warn">
+                <Lock />
+                Read-only root
+              </Badge>
+            ) : (
+              <>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => setModal({ kind: "new-folder" })}
+                  aria-label="New folder"
+                  title="New folder"
+                >
+                  <FolderPlus />
+                  <span className="hidden sm:inline">New folder</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  onClick={() => setModal({ kind: "new-file" })}
+                  aria-label="New file"
+                  title="New file"
+                >
+                  <FilePlus />
+                  <span className="hidden sm:inline">New file</span>
+                </Button>
+                <Button variant="default" size="xs" onClick={() => uploadRef.current?.click()}>
+                  <Upload />
+                  <span>Upload</span>
+                </Button>
+                <input
+                  ref={uploadRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files) void handleUpload(e.target.files);
+                    e.target.value = "";
+                  }}
+                />
+              </>
+            )}
             <Button
               variant="ghost"
-              size="xs"
-              onClick={() => setSubDir("")}
-              className={crumbs.length === 0 ? "font-semibold text-fg" : ""}
+              size="icon-xs"
+              className="sm:h-6 sm:w-auto sm:px-2"
+              onClick={() => void refreshDir()}
+              aria-label="Refresh directory"
             >
-              {isDirectRoot ? "/" : `/${activeRoot.name}`}
+              <RefreshCw />
+              <span className="hidden sm:inline">Refresh</span>
             </Button>
-            {crumbs.map((seg, idx) => {
-              const target = crumbs.slice(0, idx + 1).join("/");
-              return (
-                <span key={target} className="inline-flex items-center gap-1">
-                  <ChevronRight className="h-3 w-3 text-fg-muted" />
-                  <Button
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setSubDir(target)}
-                    className={idx === crumbs.length - 1 ? "font-semibold text-fg" : ""}
-                  >
-                    {seg}
-                  </Button>
-                </span>
-              );
-            })}
-          </nav>
+          </div>
         </div>
+      )}
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {readOnly ? (
-            <Badge variant="warn">
-              <Lock />
-              Read-only root
-            </Badge>
-          ) : (
-            <>
-              <Button variant="secondary" size="xs" onClick={() => setModal({ kind: "new-folder" })}>
-                <FolderPlus />
-                New folder
-              </Button>
-              <Button variant="secondary" size="xs" onClick={() => setModal({ kind: "new-file" })}>
-                <FilePlus />
-                New file
-              </Button>
-              <Button variant="default" size="xs" onClick={() => uploadRef.current?.click()}>
-                <Upload />
-                Upload
-              </Button>
-              <input
-                ref={uploadRef}
-                type="file"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files) void handleUpload(e.target.files);
-                  e.target.value = "";
-                }}
-              />
-            </>
-          )}
-          <Button variant="ghost" size="xs" onClick={() => void refreshDir()}>
-            <RefreshCw />
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        {!expandedPreview && (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {!expandedPreview && !showMobilePreview && (
           <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
-            <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-4 py-2">
-              <div className="flex items-center gap-2">
-                <div className="relative w-56">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle px-3 py-2 sm:px-4">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <div className="relative min-w-0 flex-1 sm:w-56 sm:flex-none">
                   <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
                   <Input
                     uiSize="sm"
@@ -295,7 +318,7 @@ export function MachineFilesTab({
                     className="pl-8"
                   />
                 </div>
-                <span className="text-xs text-fg-muted">{entries.length} items</span>
+                <span className="shrink-0 text-xs text-fg-muted">{entries.length} items</span>
               </div>
               {!readOnly && checkedNames.size > 0 && (
                 <Button
@@ -329,7 +352,7 @@ export function MachineFilesTab({
                       {!readOnly && <TableHead className="w-9" />}
                       <TableHead>Name</TableHead>
                       <TableHead>Size</TableHead>
-                      <TableHead>Modified</TableHead>
+                      <TableHead className="hidden sm:table-cell">Modified</TableHead>
                       {!readOnly && <TableHead className="w-20" />}
                     </TableRow>
                   </TableHeader>
@@ -365,19 +388,19 @@ export function MachineFilesTab({
                               />
                             </TableCell>
                           )}
-                          <TableCell>
-                            <div className="flex items-center gap-2">
+                          <TableCell className="max-w-[180px] sm:max-w-none">
+                            <div className="flex min-w-0 items-center gap-2">
                               <FileEntryIcon entry={entry} />
-                              <span className="font-mono font-medium">
+                              <span className="truncate font-mono font-medium">
                                 {entry.name}
                                 {entry.kind === "dir" ? "/" : ""}
                               </span>
                             </div>
                           </TableCell>
-                          <TableCell className="font-mono text-fg-secondary">
+                          <TableCell className="whitespace-nowrap font-mono text-fg-secondary">
                             {entry.kind === "dir" ? "—" : formatBytes(entry.size)}
                           </TableCell>
-                          <TableCell className="text-fg-secondary">
+                          <TableCell className="hidden text-fg-secondary sm:table-cell">
                             {formatEpoch(entry.mtime_sec)}
                           </TableCell>
                           {!readOnly && (
@@ -413,27 +436,37 @@ export function MachineFilesTab({
           </section>
         )}
 
-        <aside
-          className={cn(
-            "flex min-h-0 flex-col border-t border-line bg-surface min-[960px]:border-t-0 min-[960px]:border-l",
-            expandedPreview
-              ? "w-full flex-1 min-[960px]:border-l-0"
-              : "h-1/2 min-[960px]:h-auto min-[960px]:w-[48%] min-[960px]:min-w-[300px]",
-          )}
-        >
-          <FilePreviewPane
-            scopeKey={`${tenant}:${detail.slug}`}
-            file={selectedFile}
-            path={selectedPath}
-            readOnly={readOnly}
-            expanded={expandedPreview}
-            onToggleExpand={() => setExpandedPreview((v) => !v)}
-            onSaved={() => void refreshDir()}
-            presignFile={presignFile}
-            readTextFile={readTextFile}
-            writeTextFile={readOnly ? undefined : writeTextFile}
-          />
-        </aside>
+        {(isDesktop || showMobilePreview) && (
+          <aside
+            className={cn(
+              "flex min-h-0 flex-col bg-surface lg:border-l lg:border-line",
+              expandedPreview || showMobilePreview
+                ? "w-full flex-1 lg:border-l-0"
+                : "lg:w-[48%] lg:min-w-[300px]",
+            )}
+          >
+            <FilePreviewPane
+              scopeKey={`${tenant}:${detail.slug}`}
+              file={selectedFile}
+              path={selectedPath}
+              readOnly={readOnly}
+              expanded={expandedPreview}
+              onToggleExpand={() => setExpandedPreview((v) => !v)}
+              onBack={
+                showMobilePreview
+                  ? () => {
+                      setSelectedFile(null);
+                      setSelectedPath(null);
+                    }
+                  : undefined
+              }
+              onSaved={() => void refreshDir()}
+              presignFile={presignFile}
+              readTextFile={readTextFile}
+              writeTextFile={readOnly ? undefined : writeTextFile}
+            />
+          </aside>
+        )}
       </div>
 
       {modal && !readOnly && (

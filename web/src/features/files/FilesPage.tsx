@@ -11,6 +11,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderTree,
+  PanelLeft,
   Pencil,
   RefreshCw,
   Search,
@@ -28,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   Table,
   TableBody,
@@ -39,6 +41,7 @@ import {
 import { getTenantCatalogApi, listAuditApi } from "@/lib/api";
 import { formatBytes, formatEpoch } from "@/lib/files";
 import { useToast } from "@/lib/toast";
+import { useIsDesktop } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
   deleteFsPath,
@@ -58,6 +61,7 @@ export function FilesPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const isDesktop = useIsDesktop();
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const catalogQuery = useQuery({
@@ -91,6 +95,7 @@ export function FilesPage() {
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [treeCache, setTreeCache] = useState<Record<string, FsDirEntry[]>>({});
   const [expandedPreview, setExpandedPreview] = useState(false);
+  const [treeDrawerOpen, setTreeDrawerOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   const [modal, setModal] = useState<FsModalState<FsDirEntry> | null>(null);
@@ -159,10 +164,12 @@ export function FilesPage() {
   const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
 
   const navigateRoot = () => {
+    setTreeDrawerOpen(false);
     navigate(`/${tenant}/files${querySuffix}`);
   };
 
   const navigateDir = (targetApp: string, dir = "") => {
+    setTreeDrawerOpen(false);
     const clean = dir.replace(/^\/+|\/+$/g, "");
     const base = clean ? `/${tenant}/files/${targetApp}/${clean}` : `/${tenant}/files/${targetApp}`;
     navigate(`${base}${querySuffix}`);
@@ -297,10 +304,80 @@ export function FilesPage() {
     });
   };
 
+  const showMobilePreview = !isDesktop && Boolean(selectedFile && selectedPath);
+
+  const treeInner = (
+    <div className="h-full overflow-y-auto bg-surface px-2 py-2.5">
+      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+        Directories
+      </div>
+      <button
+        type="button"
+        onClick={navigateRoot}
+        className={cn(
+          "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+          !app
+            ? "bg-selected font-medium text-fg"
+            : "text-fg-secondary hover:bg-hover hover:text-fg",
+        )}
+      >
+        <FolderOpen className="h-3.5 w-3.5 text-brand-fg" />
+        <span className="truncate">/{tenant}</span>
+      </button>
+      {visibleApps.map((a) => {
+        const rootKey = treeKey(a.slug, "");
+        const isExp = expandedNodes.has(rootKey);
+        const isActive = app === a.slug && currentDir === "";
+        return (
+          <div key={a.id}>
+            <div
+              className={cn(
+                "flex h-7 items-center gap-1 rounded-[6px] pr-2 text-xs transition-colors",
+                isActive
+                  ? "bg-selected font-medium text-fg"
+                  : "text-fg-secondary hover:bg-hover hover:text-fg",
+              )}
+              style={{ paddingLeft: "14px" }}
+            >
+              <button
+                type="button"
+                onClick={() => void toggleTreeDir(a.slug, "")}
+                className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-hover"
+                aria-label={`Toggle ${a.slug}`}
+              >
+                {isExp ? (
+                  <ChevronDown className="h-3 w-3" />
+                ) : (
+                  <ChevronRight className="h-3 w-3" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  navigateDir(a.slug, "");
+                  if (!expandedNodes.has(rootKey)) void toggleTreeDir(a.slug, "");
+                }}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
+              >
+                {isActive ? (
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-brand-fg" />
+                ) : (
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+                )}
+                <span className="truncate font-mono">{a.slug}/</span>
+              </button>
+            </div>
+            {isExp && renderTreeNodes(a.slug, "", 2)}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2 sm:gap-3 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
             <FolderTree className="h-4 w-4 text-brand-fg" />
             Files
@@ -345,7 +422,7 @@ export function FilesPage() {
             })}
           </nav>
           {lastAgentWrite && (
-            <Badge variant="info">
+            <Badge variant="info" className="hidden sm:inline-flex">
               <Bot />
               agent:{lastAgentWrite.agent_id}
             </Badge>
@@ -362,31 +439,33 @@ export function FilesPage() {
             variant="secondary"
             size="sm"
             disabled={!app}
-            title={!app ? "Open an app folder first" : undefined}
+            title={!app ? "Open an app folder first" : "New folder"}
+            aria-label="New folder"
             onClick={() => setModal({ kind: "new-folder" })}
           >
             <FolderPlus />
-            New folder
+            <span className="hidden sm:inline">New folder</span>
           </Button>
           <Button
             variant="secondary"
             size="sm"
             disabled={!app}
-            title={!app ? "Open an app folder first" : undefined}
+            title={!app ? "Open an app folder first" : "New file"}
+            aria-label="New file"
             onClick={() => setModal({ kind: "new-file" })}
           >
             <FilePlus />
-            New file
+            <span className="hidden sm:inline">New file</span>
           </Button>
           <Button
             variant="default"
             size="sm"
             disabled={!app}
-            title={!app ? "Open an app folder first" : undefined}
+            title={!app ? "Open an app folder first" : "Upload"}
             onClick={() => uploadInputRef.current?.click()}
           >
             <Upload />
-            Upload
+            <span>Upload</span>
           </Button>
           <input
             ref={uploadInputRef}
@@ -401,112 +480,74 @@ export function FilesPage() {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2">
-        <div className="flex items-center gap-2">
-          <div className="relative w-60">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-            <Input
-              uiSize="sm"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={app ? "Filter files in folder..." : "Filter app directories..."}
-              className="pl-8"
-            />
-          </div>
-          <span className="text-xs text-fg-muted">
-            {app ? `${sortedEntries.length} items` : `${filteredRootApps.length} apps`}
-          </span>
-          {app && checkedNames.size > 0 && (
+      {!showMobilePreview && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-3 py-2 sm:px-4">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Button
-              variant="destructive"
+              variant="secondary"
               size="sm"
-              onClick={() => {
-                const entries = sortedEntries.filter((e) => checkedNames.has(e.name));
-                if (entries.length > 0) setModal({ kind: "delete", entries });
-              }}
+              className="lg:hidden"
+              onClick={() => setTreeDrawerOpen(true)}
             >
-              <Trash2 />
-              Delete ({checkedNames.size})
-            </Button>
-          )}
-        </div>
-        <Button variant="ghost" size="sm" onClick={() => void refreshDir()}>
-          <RefreshCw />
-          Refresh
-        </Button>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        {!expandedPreview && (
-          <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[196px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[224px]">
-            <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+              <PanelLeft />
               Directories
+            </Button>
+            <div className="relative min-w-[140px] flex-1 sm:w-60 sm:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+              <Input
+                uiSize="sm"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={app ? "Filter files in folder..." : "Filter app directories..."}
+                className="pl-8"
+              />
             </div>
-            <button
-              type="button"
-              onClick={navigateRoot}
-              className={cn(
-                "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                !app
-                  ? "bg-selected font-medium text-fg"
-                  : "text-fg-secondary hover:bg-hover hover:text-fg",
-              )}
-            >
-              <FolderOpen className="h-3.5 w-3.5 text-brand-fg" />
-              <span className="truncate">/{tenant}</span>
-            </button>
-            {visibleApps.map((a) => {
-              const rootKey = treeKey(a.slug, "");
-              const isExp = expandedNodes.has(rootKey);
-              const isActive = app === a.slug && currentDir === "";
-              return (
-                <div key={a.id}>
-                  <div
-                    className={cn(
-                      "flex h-7 items-center gap-1 rounded-[6px] pr-2 text-xs transition-colors",
-                      isActive
-                        ? "bg-selected font-medium text-fg"
-                        : "text-fg-secondary hover:bg-hover hover:text-fg",
-                    )}
-                    style={{ paddingLeft: "14px" }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void toggleTreeDir(a.slug, "")}
-                      className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded hover:bg-hover"
-                      aria-label={`Toggle ${a.slug}`}
-                    >
-                      {isExp ? (
-                        <ChevronDown className="h-3 w-3" />
-                      ) : (
-                        <ChevronRight className="h-3 w-3" />
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigateDir(a.slug, "");
-                        if (!expandedNodes.has(rootKey)) void toggleTreeDir(a.slug, "");
-                      }}
-                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
-                    >
-                      {isActive ? (
-                        <FolderOpen className="h-3.5 w-3.5 shrink-0 text-brand-fg" />
-                      ) : (
-                        <Folder className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
-                      )}
-                      <span className="truncate font-mono">{a.slug}/</span>
-                    </button>
-                  </div>
-                  {isExp && renderTreeNodes(a.slug, "", 2)}
-                </div>
-              );
-            })}
+            <span className="text-xs text-fg-muted">
+              {app ? `${sortedEntries.length} items` : `${filteredRootApps.length} apps`}
+            </span>
+            {app && checkedNames.size > 0 && (
+              <Button
+                variant="destructive"
+                size="sm"
+                onClick={() => {
+                  const entries = sortedEntries.filter((e) => checkedNames.has(e.name));
+                  if (entries.length > 0) setModal({ kind: "delete", entries });
+                }}
+              >
+                <Trash2 />
+                Delete ({checkedNames.size})
+              </Button>
+            )}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="sm:h-7 sm:w-auto sm:px-2.5"
+            onClick={() => void refreshDir()}
+            aria-label="Refresh files"
+          >
+            <RefreshCw />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
+        </div>
+      )}
+
+      <Sheet open={treeDrawerOpen} onOpenChange={setTreeDrawerOpen}>
+        <SheetContent side="left" className="p-0 lg:hidden">
+          <SheetTitle className="sr-only">Directories</SheetTitle>
+          {treeInner}
+        </SheetContent>
+      </Sheet>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {!expandedPreview && (
+          <aside className="hidden shrink-0 border-r border-line-subtle bg-surface lg:block lg:w-[196px] xl:w-[224px]">
+            {treeInner}
           </aside>
         )}
 
-        {!expandedPreview && (
+        {!expandedPreview && !showMobilePreview && (
           <section
             onDragOver={(e) => {
               if (!app) return;
@@ -545,7 +586,7 @@ export function FilesPage() {
                   <TableHeader>
                     <TableRow className="hover:bg-transparent">
                       <TableHead>App directory</TableHead>
-                      <TableHead>Description</TableHead>
+                      <TableHead className="hidden sm:table-cell">Description</TableHead>
                       <TableHead>Schema</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -562,7 +603,7 @@ export function FilesPage() {
                             <span className="font-mono font-medium">{a.slug}/</span>
                           </div>
                         </TableCell>
-                        <TableCell className="text-fg-secondary">
+                        <TableCell className="hidden text-fg-secondary sm:table-cell">
                           {a.description || "App filesystem scope"}
                         </TableCell>
                         <TableCell className="font-mono text-fg-muted">v{a.schema_version}</TableCell>
@@ -606,7 +647,7 @@ export function FilesPage() {
                         Size {sortBy === "size" ? (sortAsc ? "↑" : "↓") : ""}
                       </button>
                     </TableHead>
-                    <TableHead>
+                    <TableHead className="hidden sm:table-cell">
                       <button
                         type="button"
                         onClick={() => toggleSort("mtime_sec")}
@@ -647,19 +688,21 @@ export function FilesPage() {
                             }}
                           />
                         </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2">
+                        <TableCell className="max-w-[180px] sm:max-w-none">
+                          <div className="flex min-w-0 items-center gap-2">
                             <FileEntryIcon entry={entry} />
-                            <span className="font-mono font-medium">
+                            <span className="truncate font-mono font-medium">
                               {entry.name}
                               {entry.kind === "dir" ? "/" : ""}
                             </span>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-fg-secondary">
+                        <TableCell className="whitespace-nowrap font-mono text-fg-secondary">
                           {entry.kind === "dir" ? "—" : formatBytes(entry.size)}
                         </TableCell>
-                        <TableCell className="text-fg-secondary">{formatEpoch(entry.mtime_sec)}</TableCell>
+                        <TableCell className="hidden text-fg-secondary sm:table-cell">
+                          {formatEpoch(entry.mtime_sec)}
+                        </TableCell>
                         <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
                           <div className="inline-flex items-center gap-0.5">
                             <Button
@@ -701,26 +744,36 @@ export function FilesPage() {
           </section>
         )}
 
-        <aside
-          className={cn(
-            "flex min-h-0 flex-col border-t border-line bg-surface min-[960px]:border-t-0 min-[960px]:border-l",
-            expandedPreview
-              ? "w-full flex-1 min-[960px]:border-l-0"
-              : "h-1/2 min-[960px]:h-auto min-[960px]:w-[46%] min-[960px]:min-w-[300px] xl:w-[44%] xl:min-w-[340px]",
-          )}
-        >
-          <FilePreviewPane
-            scopeKey={`${tenant}:${app}`}
-            file={selectedFile}
-            path={selectedPath}
-            expanded={expandedPreview}
-            onToggleExpand={() => setExpandedPreview((v) => !v)}
-            onSaved={() => void refreshDir()}
-            presignFile={presignFile}
-            readTextFile={readTextFile}
-            writeTextFile={writeTextFile}
-          />
-        </aside>
+        {(isDesktop || showMobilePreview) && (
+          <aside
+            className={cn(
+              "flex min-h-0 flex-col bg-surface lg:border-l lg:border-line",
+              expandedPreview || showMobilePreview
+                ? "w-full flex-1 lg:border-l-0"
+                : "lg:w-[46%] lg:min-w-[300px] xl:w-[44%] xl:min-w-[340px]",
+            )}
+          >
+            <FilePreviewPane
+              scopeKey={`${tenant}:${app}`}
+              file={selectedFile}
+              path={selectedPath}
+              expanded={expandedPreview}
+              onToggleExpand={() => setExpandedPreview((v) => !v)}
+              onBack={
+                showMobilePreview
+                  ? () => {
+                      setSelectedFile(null);
+                      setSelectedPath(null);
+                    }
+                  : undefined
+              }
+              onSaved={() => void refreshDir()}
+              presignFile={presignFile}
+              readTextFile={readTextFile}
+              writeTextFile={writeTextFile}
+            />
+          </aside>
+        )}
       </div>
 
       {modal && (

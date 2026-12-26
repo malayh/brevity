@@ -7,6 +7,7 @@ import cssWorker from "monaco-editor/language/css/css.worker?worker";
 import htmlWorker from "monaco-editor/language/html/html.worker?worker";
 import tsWorker from "monaco-editor/language/typescript/ts.worker?worker";
 import { useTheme } from "../lib/theme";
+import { useIsDesktop } from "../lib/useMediaQuery";
 
 let monacoConfigured = false;
 
@@ -104,6 +105,7 @@ export function MonacoDiffViewer({
 }) {
   ensureMonaco();
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
   return (
     <DiffEditor
       height={height}
@@ -113,7 +115,7 @@ export function MonacoDiffViewer({
       theme={theme === "light" ? "vs" : "vs-dark"}
       options={{
         readOnly: true,
-        renderSideBySide: true,
+        renderSideBySide: isDesktop,
         automaticLayout: true,
         fontFamily: '"Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
         fontSize: 12,

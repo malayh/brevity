@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
+  ArrowLeft,
   ChevronRight,
   Copy,
   Download,
@@ -15,7 +16,10 @@ import {
   Image as ImageIcon,
   Link2,
   Lock,
+  Maximize2,
+  Minimize2,
   Music,
+  PanelLeft,
   RefreshCw,
   Search,
   Trash2,
@@ -43,6 +47,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   Table,
   TableBody,
@@ -60,6 +65,7 @@ import {
   monacoLanguage,
 } from "@/lib/files";
 import { useToast } from "@/lib/toast";
+import { useIsDesktop } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import {
   deleteBlobApi,
@@ -80,6 +86,7 @@ export function BlobsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const isDesktop = useIsDesktop();
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
   const catalogQuery = useQuery({
@@ -129,6 +136,8 @@ export function BlobsPage() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [presignKey, setPresignKey] = useState<string | null>(null);
+  const [bucketsDrawerOpen, setBucketsDrawerOpen] = useState(false);
+  const [expandedPreview, setExpandedPreview] = useState(false);
 
   const listQuery = useQuery({
     queryKey: ["blobs", "list", tenant, activeApp, activeBucket, cleanPrefix],
@@ -164,6 +173,7 @@ export function BlobsPage() {
   }, [listQuery.data, extraObjects, cleanPrefix, search]);
 
   const navigateBucketPrefix = (targetApp: string, bucketName: string, nextPrefix = "") => {
+    setBucketsDrawerOpen(false);
     const clean = nextPrefix.replace(/^\/+|\/+$/g, "");
     setSelectedObj(null);
     const base = clean
@@ -233,14 +243,71 @@ export function BlobsPage() {
   };
 
   const crumbs = cleanPrefix ? cleanPrefix.replace(/\/$/, "").split("/") : [];
+  const showMobilePreview = !isDesktop && Boolean(selectedObj);
+
+  const bucketsInner = (
+    <div className="h-full overflow-y-auto bg-surface px-2 py-2.5">
+      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+        Buckets by app
+      </div>
+      {visibleGroups.every((g) => g.buckets.length === 0) ? (
+        <div className="px-2 py-3 text-xs text-fg-muted">No buckets declared in tenant apps.</div>
+      ) : (
+        <div className="mt-1 flex flex-col gap-3">
+          {visibleGroups
+            .filter((g) => g.buckets.length > 0)
+            .map((g) => (
+              <div key={g.app.id} className="flex flex-col gap-0.5">
+                <div className="px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+                  {g.app.slug}
+                </div>
+                {g.buckets.map((b) => {
+                  const isAct = g.app.slug === activeApp && b.name === activeBucket;
+                  return (
+                    <button
+                      key={`${g.app.slug}:${b.name}`}
+                      type="button"
+                      onClick={() => navigateBucketPrefix(g.app.slug, b.name, "")}
+                      className={cn(
+                        "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+                        isAct
+                          ? "bg-selected font-medium text-fg"
+                          : "text-fg-secondary hover:bg-hover hover:text-fg",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Archive
+                          className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")}
+                        />
+                        <span className="truncate font-mono">{b.name}</span>
+                      </span>
+                      {b.public_read && <Badge variant="warn">pub</Badge>}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+        </div>
+      )}
+      {activeApp && activeBucket && (
+        <div className="mt-3 rounded-[6px] border border-line-subtle bg-raised p-2.5 text-[11px]">
+          <div className="font-semibold text-fg">S3 virtual bucket</div>
+          <div className="mt-0.5 break-all font-mono text-fg-secondary">
+            {s3VirtualBucket(activeApp, activeBucket)}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2 sm:gap-3 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
             <Archive className="h-4 w-4 text-brand-fg" />
-            Blob Storage
+            <span className="sm:hidden">Blobs</span>
+            <span className="hidden sm:inline">Blob Storage</span>
           </span>
           {activeApp && activeBucket && (
             <nav className="flex flex-wrap items-center gap-1 text-xs text-fg-secondary" aria-label="Prefix">
@@ -273,7 +340,7 @@ export function BlobsPage() {
               })}
             </nav>
           )}
-          <Badge variant="info">
+          <Badge variant="info" className="hidden sm:inline-flex">
             <Lock />
             Read-only preview
           </Badge>
@@ -289,6 +356,8 @@ export function BlobsPage() {
             <Button
               variant="secondary"
               size="sm"
+              title="Copy S3 URI"
+              aria-label="Copy S3 URI"
               onClick={() => {
                 const uri = `s3://${s3VirtualBucket(activeApp, activeBucket)}/${cleanPrefix}`;
                 void navigator.clipboard?.writeText(uri);
@@ -296,7 +365,7 @@ export function BlobsPage() {
               }}
             >
               <Copy />
-              Copy S3 URI
+              <span className="hidden sm:inline">Copy S3 URI</span>
             </Button>
           )}
           <Button
@@ -306,7 +375,8 @@ export function BlobsPage() {
             onClick={() => uploadInputRef.current?.click()}
           >
             <Upload />
-            Upload object
+            <span className="hidden sm:inline">Upload object</span>
+            <span className="sm:hidden">Upload</span>
           </Button>
           <input
             ref={uploadInputRef}
@@ -321,228 +391,223 @@ export function BlobsPage() {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2">
-        <div className="flex items-center gap-2">
-          <div className="relative w-60">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-            <Input
-              uiSize="sm"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter keys in view..."
-              className="pl-8"
-            />
-          </div>
-          <span className="text-xs text-fg-muted">
-            {allPrefixes.length} prefixes · {allObjects.length} objects
-          </span>
-          {checkedKeys.size > 0 && (
-            <Button variant="destructive" size="sm" onClick={() => void handleDeleteKeys([...checkedKeys])}>
-              <Trash2 />
-              Delete ({checkedKeys.size})
+      {!showMobilePreview && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-3 py-2 sm:px-4">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="lg:hidden"
+              onClick={() => setBucketsDrawerOpen(true)}
+            >
+              <PanelLeft />
+              Buckets
             </Button>
-          )}
-        </div>
-        <Button variant="ghost" size="sm" onClick={() => void refreshList()}>
-          <RefreshCw />
-          Refresh
-        </Button>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        <aside className="max-h-36 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[210px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[236px]">
-          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            Buckets by app
+            <div className="relative min-w-[140px] flex-1 sm:w-60 sm:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+              <Input
+                uiSize="sm"
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter keys in view..."
+                className="pl-8"
+              />
+            </div>
+            <span className="text-xs text-fg-muted">
+              {allPrefixes.length} prefixes · {allObjects.length} objects
+            </span>
+            {checkedKeys.size > 0 && (
+              <Button variant="destructive" size="sm" onClick={() => void handleDeleteKeys([...checkedKeys])}>
+                <Trash2 />
+                Delete ({checkedKeys.size})
+              </Button>
+            )}
           </div>
-          {visibleGroups.every((g) => g.buckets.length === 0) ? (
-            <div className="px-2 py-3 text-xs text-fg-muted">No buckets declared in tenant apps.</div>
-          ) : (
-            <div className="mt-1 flex flex-col gap-3">
-              {visibleGroups
-                .filter((g) => g.buckets.length > 0)
-                .map((g) => (
-                  <div key={g.app.id} className="flex flex-col gap-0.5">
-                    <div className="px-2 py-0.5 font-mono text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-                      {g.app.slug}
-                    </div>
-                    {g.buckets.map((b) => {
-                      const isAct = g.app.slug === activeApp && b.name === activeBucket;
-                      return (
-                        <button
-                          key={`${g.app.slug}:${b.name}`}
-                          type="button"
-                          onClick={() => navigateBucketPrefix(g.app.slug, b.name, "")}
-                          className={cn(
-                            "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                            isAct
-                              ? "bg-selected font-medium text-fg"
-                              : "text-fg-secondary hover:bg-hover hover:text-fg",
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Archive
-                              className={cn("h-3.5 w-3.5 shrink-0", isAct ? "text-brand-fg" : "text-fg-muted")}
-                            />
-                            <span className="truncate font-mono">{b.name}</span>
-                          </span>
-                          {b.public_read && <Badge variant="warn">pub</Badge>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ))}
-            </div>
-          )}
-          {activeApp && activeBucket && (
-            <div className="mt-3 rounded-[6px] border border-line-subtle bg-raised p-2.5 text-[11px]">
-              <div className="font-semibold text-fg">S3 virtual bucket</div>
-              <div className="mt-0.5 break-all font-mono text-fg-secondary">
-                {s3VirtualBucket(activeApp, activeBucket)}
-              </div>
-            </div>
-          )}
-        </aside>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="sm:h-7 sm:w-auto sm:px-2.5"
+            onClick={() => void refreshList()}
+            aria-label="Refresh blobs"
+          >
+            <RefreshCw />
+            <span className="hidden sm:inline">Refresh</span>
+          </Button>
+        </div>
+      )}
 
-        <section
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            if (e.dataTransfer.files.length > 0) void handleUpload(e.dataTransfer.files);
-          }}
-          className={cn(
-            "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-canvas",
-            dragOver && "ring-2 ring-inset ring-brand",
-          )}
-        >
-          {listQuery.isLoading ? (
-            <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading objects...</div>
-          ) : allPrefixes.length === 0 && allObjects.length === 0 ? (
-            <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
-              <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
-                <Archive className="h-5 w-5" />
+      <Sheet open={bucketsDrawerOpen} onOpenChange={setBucketsDrawerOpen}>
+        <SheetContent side="left" className="p-0 lg:hidden">
+          <SheetTitle className="sr-only">Buckets</SheetTitle>
+          {bucketsInner}
+        </SheetContent>
+      </Sheet>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        {!expandedPreview && (
+          <aside className="hidden shrink-0 border-r border-line-subtle bg-surface lg:block lg:w-[210px] xl:w-[236px]">
+            {bucketsInner}
+          </aside>
+        )}
+
+        {!expandedPreview && !showMobilePreview && (
+          <section
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOver(false);
+              if (e.dataTransfer.files.length > 0) void handleUpload(e.dataTransfer.files);
+            }}
+            className={cn(
+              "flex min-h-0 min-w-0 flex-1 flex-col overflow-auto bg-canvas",
+              dragOver && "ring-2 ring-inset ring-brand",
+            )}
+          >
+            {listQuery.isLoading ? (
+              <div className="grid flex-1 place-items-center text-xs text-fg-muted">Loading objects...</div>
+            ) : allPrefixes.length === 0 && allObjects.length === 0 ? (
+              <div className="flex flex-1 flex-col items-center justify-center gap-2.5 p-8 text-center">
+                <div className="grid h-10 w-10 place-items-center rounded-[10px] border border-line bg-raised text-fg-muted">
+                  <Archive className="h-5 w-5" />
+                </div>
+                <div className="text-sm font-semibold">No objects under this prefix</div>
+                <p className="max-w-xs text-xs text-fg-secondary">
+                  Drop files here or click Upload object to store blobs in {activeBucket}.
+                </p>
               </div>
-              <div className="text-sm font-semibold">No objects under this prefix</div>
-              <p className="max-w-xs text-xs text-fg-secondary">
-                Drop files here or click Upload object to store blobs in {activeBucket}.
-              </p>
-            </div>
-          ) : (
-            <>
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="w-9" />
-                    <TableHead>Key</TableHead>
-                    <TableHead>Size</TableHead>
-                    <TableHead>Last modified</TableHead>
-                    <TableHead className="w-24" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {allPrefixes.map((p) => (
-                    <TableRow
-                      key={p}
-                      onClick={() => navigateBucketPrefix(activeApp, activeBucket, p)}
-                      className="cursor-pointer"
-                    >
-                      <TableCell />
-                      <TableCell>
-                        <div className="flex items-center gap-2 font-mono font-medium">
-                          <Folder className="h-4 w-4 shrink-0 text-brand-fg" />
-                          <span>{p.slice(cleanPrefix.length)}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-fg-muted">—</TableCell>
-                      <TableCell className="text-fg-muted">prefix</TableCell>
-                      <TableCell />
+            ) : (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-9" />
+                      <TableHead>Key</TableHead>
+                      <TableHead>Size</TableHead>
+                      <TableHead className="hidden sm:table-cell">Last modified</TableHead>
+                      <TableHead className="w-20 sm:w-24" />
                     </TableRow>
-                  ))}
-                  {allObjects.map((obj) => {
-                    const isSel = selectedObj?.key === obj.key;
-                    const display = obj.key.startsWith(cleanPrefix) ? obj.key.slice(cleanPrefix.length) : obj.key;
-                    return (
+                  </TableHeader>
+                  <TableBody>
+                    {allPrefixes.map((p) => (
                       <TableRow
-                        key={obj.key}
-                        data-state={isSel ? "selected" : undefined}
-                        onClick={() => setSelectedObj(obj)}
+                        key={p}
+                        onClick={() => navigateBucketPrefix(activeApp, activeBucket, p)}
                         className="cursor-pointer"
                       >
-                        <TableCell onClick={(e) => e.stopPropagation()}>
-                          <Checkbox
-                            checked={checkedKeys.has(obj.key)}
-                            onCheckedChange={(checked) => {
-                              const next = new Set(checkedKeys);
-                              if (checked === true) next.add(obj.key);
-                              else next.delete(obj.key);
-                              setCheckedKeys(next);
-                            }}
-                          />
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex items-center gap-2 font-mono">
-                            <BlobIcon name={obj.key} />
-                            <span className="truncate">{display}</span>
+                        <TableCell />
+                        <TableCell className="max-w-[180px] sm:max-w-none">
+                          <div className="flex min-w-0 items-center gap-2 font-mono font-medium">
+                            <Folder className="h-4 w-4 shrink-0 text-brand-fg" />
+                            <span className="truncate">{p.slice(cleanPrefix.length)}</span>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-fg-secondary">{formatBytes(obj.size)}</TableCell>
-                        <TableCell className="text-fg-secondary">{obj.last_modified}</TableCell>
-                        <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="inline-flex items-center gap-0.5">
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              title="Generate presigned URL"
-                              onClick={() => setPresignKey(obj.key)}
-                            >
-                              <Link2 />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon-xs"
-                              title="Delete object"
-                              className="hover:text-error"
-                              onClick={() => void handleDeleteKeys([obj.key])}
-                            >
-                              <Trash2 />
-                            </Button>
-                          </div>
-                        </TableCell>
+                        <TableCell className="text-fg-muted">—</TableCell>
+                        <TableCell className="hidden text-fg-muted sm:table-cell">prefix</TableCell>
+                        <TableCell />
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-              {nextCursor && (
-                <div className="flex justify-center p-3">
-                  <Button
-                    variant="secondary"
-                    size="default"
-                    disabled={loadingMore}
-                    onClick={() => void handleLoadMore()}
-                  >
-                    {loadingMore ? "Loading..." : "Load more objects"}
-                  </Button>
-                </div>
-              )}
-            </>
-          )}
-        </section>
+                    ))}
+                    {allObjects.map((obj) => {
+                      const isSel = selectedObj?.key === obj.key;
+                      const display = obj.key.startsWith(cleanPrefix) ? obj.key.slice(cleanPrefix.length) : obj.key;
+                      return (
+                        <TableRow
+                          key={obj.key}
+                          data-state={isSel ? "selected" : undefined}
+                          onClick={() => setSelectedObj(obj)}
+                          className="cursor-pointer"
+                        >
+                          <TableCell onClick={(e) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={checkedKeys.has(obj.key)}
+                              onCheckedChange={(checked) => {
+                                const next = new Set(checkedKeys);
+                                if (checked === true) next.add(obj.key);
+                                else next.delete(obj.key);
+                                setCheckedKeys(next);
+                              }}
+                            />
+                          </TableCell>
+                          <TableCell className="max-w-[180px] sm:max-w-none">
+                            <div className="flex min-w-0 items-center gap-2 font-mono">
+                              <BlobIcon name={obj.key} />
+                              <span className="truncate">{display}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap font-mono text-fg-secondary">
+                            {formatBytes(obj.size)}
+                          </TableCell>
+                          <TableCell className="hidden text-fg-secondary sm:table-cell">
+                            {obj.last_modified}
+                          </TableCell>
+                          <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="inline-flex items-center gap-0.5">
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                title="Generate presigned URL"
+                                onClick={() => setPresignKey(obj.key)}
+                              >
+                                <Link2 />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                title="Delete object"
+                                className="hover:text-error"
+                                onClick={() => void handleDeleteKeys([obj.key])}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+                {nextCursor && (
+                  <div className="flex justify-center p-3">
+                    <Button
+                      variant="secondary"
+                      size="default"
+                      disabled={loadingMore}
+                      onClick={() => void handleLoadMore()}
+                    >
+                      {loadingMore ? "Loading..." : "Load more objects"}
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        )}
 
-        <aside className="flex h-1/2 min-h-0 flex-col border-t border-line bg-surface min-[960px]:h-auto min-[960px]:w-[46%] min-[960px]:min-w-[300px] min-[960px]:border-t-0 min-[960px]:border-l xl:w-[44%] xl:min-w-[340px]">
-          <BlobPreviewPane
-            tenant={tenant}
-            app={activeApp}
-            bucket={activeBucket}
-            obj={selectedObj}
-            onPresign={(k) => setPresignKey(k)}
-          />
-        </aside>
+        {(isDesktop || showMobilePreview) && (
+          <aside
+            className={cn(
+              "flex min-h-0 flex-col bg-surface lg:border-l lg:border-line",
+              expandedPreview || showMobilePreview
+                ? "w-full flex-1 lg:border-l-0"
+                : "lg:w-[46%] lg:min-w-[300px] xl:w-[44%] xl:min-w-[340px]",
+            )}
+          >
+            <BlobPreviewPane
+              tenant={tenant}
+              app={activeApp}
+              bucket={activeBucket}
+              obj={selectedObj}
+              expanded={expandedPreview}
+              onToggleExpand={() => setExpandedPreview((v) => !v)}
+              onBack={showMobilePreview ? () => setSelectedObj(null) : undefined}
+              onPresign={(k) => setPresignKey(k)}
+            />
+          </aside>
+        )}
       </div>
 
       {presignKey && activeApp && activeBucket && (
@@ -573,12 +638,18 @@ function BlobPreviewPane({
   app,
   bucket,
   obj,
+  expanded,
+  onToggleExpand,
+  onBack,
   onPresign,
 }: {
   tenant: string;
   app: string;
   bucket: string;
   obj: BlobObject | null;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onBack?: () => void;
   onPresign: (key: string) => void;
 }) {
   const toast = useToast();
@@ -639,8 +710,21 @@ function BlobPreviewPane({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2">
-        <span className="min-w-0 truncate font-mono text-xs font-semibold">{obj.key}</span>
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {onBack && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              onClick={onBack}
+              aria-label="Back to blobs"
+              title="Back to blobs"
+            >
+              <ArrowLeft />
+            </Button>
+          )}
+          <span className="min-w-0 truncate font-mono text-xs font-semibold">{obj.key}</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
           {effectiveKind === "text" && isMd && (
             <Button
               variant={mdPreview ? "selected" : "secondary"}
@@ -659,8 +743,18 @@ function BlobPreviewPane({
             <Button variant="default" size="sm" asChild>
               <a href={signed.downloadUrl} download={obj.key.split("/").pop() || "download"}>
                 <Download />
-                Download
+                <span className="hidden sm:inline">Download</span>
               </a>
+            </Button>
+          )}
+          {!onBack && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={onToggleExpand}
+              title={expanded ? "Restore split" : "Expand pane"}
+            >
+              {expanded ? <Minimize2 /> : <Maximize2 />}
             </Button>
           )}
         </div>
