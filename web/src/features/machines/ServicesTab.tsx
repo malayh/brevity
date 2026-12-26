@@ -57,7 +57,7 @@ export function ServicesTab({
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5 text-xs">
+    <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 text-xs sm:gap-4 sm:p-5">
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">
           <div className="flex items-center gap-2 font-semibold">
@@ -86,13 +86,14 @@ export function ServicesTab({
                     </Badge>
                     {svc.builtin && <Badge variant="brand">builtin</Badge>}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <code className="rounded border border-line bg-raised px-2 py-1 font-mono text-[11px] text-fg-secondary">
+                  <div className="flex min-w-0 max-w-full items-center gap-2">
+                    <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap rounded border border-line bg-raised px-2 py-1 font-mono text-[11px] text-fg-secondary">
                       {cmd}
                     </code>
                     <Button
                       variant="ghost"
                       size="icon-xs"
+                      className="shrink-0"
                       title="Copy tunnel command"
                       onClick={() => copyText(cmd, "tunnel command")}
                     >
@@ -224,11 +225,12 @@ export function ServicesTab({
               {browserState.mode ?? "cdp"} · browser: {browserState.browser} · remote port:{" "}
               {browserState.remote_port}
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <code className="truncate">{browserCmd}</code>
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">{browserCmd}</code>
               <Button
                 variant="secondary"
                 size="xs"
+                className="shrink-0"
                 onClick={() => copyText(browserCmd, "browser command")}
               >
                 <Copy />

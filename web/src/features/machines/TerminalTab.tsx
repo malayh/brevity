@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import { AlertTriangle, Play, RefreshCw, Square, Terminal } from "lucide-react";
+import { AlertTriangle, Command, Play, RefreshCw, Square, Terminal } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTheme } from "@/lib/theme";
+import { useIsCoarsePointer, useIsDesktop } from "@/lib/useMediaQuery";
 import {
   buildWsUrl,
   createWsTicketApi,
@@ -32,6 +33,8 @@ export function TerminalTab({
   detail: MachineDetailResponse;
 }) {
   const { theme } = useTheme();
+  const isDesktop = useIsDesktop();
+  const isCoarse = useIsCoarsePointer();
   const online = detail.status === "online";
   const hasExec = detail.offered_capabilities.includes("machine:exec");
   const hasPty = hasExec;
@@ -44,6 +47,10 @@ export function TerminalTab({
   const [connError, setConnError] = useState<string | null>(null);
   const [dims, setDims] = useState({ cols: 80, rows: 24 });
   const [reconnectSeq, setReconnectSeq] = useState(0);
+  const [keysBarOverride, setKeysBarOverride] = useState<boolean | null>(null);
+  const keysBarOpen = keysBarOverride ?? (!isDesktop || isCoarse);
+  const [ctrlSticky, setCtrlSticky] = useState(false);
+  const [keyboardInset, setKeyboardInset] = useState(0);
 
   const [execCmd, setExecCmd] = useState("uname -a && pwd");
   const [execRunning, setExecRunning] = useState(false);
@@ -52,9 +59,45 @@ export function TerminalTab({
   const execAbortRef = useRef<AbortController | null>(null);
 
   const termHostRef = useRef<HTMLDivElement>(null);
+  const termRef = useRef<XTerm | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
+  const ctrlStickyRef = useRef(ctrlSticky);
+  ctrlStickyRef.current = ctrlSticky;
 
   const execLease = detail.leases.find((l) => l.surface === "exec" || l.surface === "all");
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const inset = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      setKeyboardInset(inset);
+      window.requestAnimationFrame(() => {
+        const fit = fitRef.current;
+        const term = termRef.current;
+        const ws = wsRef.current;
+        if (!fit || !term) return;
+        try {
+          fit.fit();
+          const cols = term.cols || 80;
+          const rows = term.rows || 24;
+          setDims({ cols, rows });
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "resize", cols, rows }));
+          }
+        } catch {
+          return;
+        }
+      });
+    };
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, []);
 
   useEffect(() => {
     if (mode !== "pty" || !online || !hasPty) return;
@@ -78,6 +121,8 @@ export function TerminalTab({
     term.loadAddon(fit);
     term.open(host);
     fit.fit();
+    termRef.current = term;
+    fitRef.current = fit;
     const initCols = term.cols || 80;
     const initRows = term.rows || 24;
     setDims({ cols: initCols, rows: initRows });
@@ -104,9 +149,16 @@ export function TerminalTab({
 
     const dataDisp = term.onData((data) => {
       const ws = wsRef.current;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(encoder.encode(data));
+      if (!ws || ws.readyState !== WebSocket.OPEN) return;
+      let payload = data;
+      if (ctrlStickyRef.current && data.length === 1) {
+        const code = data.charCodeAt(0);
+        if ((code >= 64 && code <= 95) || (code >= 97 && code <= 122)) {
+          payload = String.fromCharCode(code & 0x1f);
+        }
+        setCtrlSticky(false);
       }
+      ws.send(encoder.encode(payload));
     });
 
     (async () => {
@@ -181,16 +233,29 @@ export function TerminalTab({
       dataDisp.dispose();
       const ws = wsRef.current;
       wsRef.current = null;
+      termRef.current = null;
+      fitRef.current = null;
       if (ws) ws.close();
       term.dispose();
     };
   }, [tenant, detail.slug, mode, online, hasPty, cwdChoice, reconnectSeq, theme]);
 
+  const sendPtyBytes = useCallback((seq: string) => {
+    const ws = wsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(new TextEncoder().encode(seq));
+      termRef.current?.focus();
+    }
+    setCtrlSticky(false);
+  }, []);
+
   const sendSigint = () => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "signal", signal: "SIGINT" }));
+      termRef.current?.focus();
     }
+    setCtrlSticky(false);
   };
 
   const runOneShot = async (e: FormEvent) => {
@@ -254,23 +319,28 @@ export function TerminalTab({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4">
+    <div
+      style={{ paddingBottom: keyboardInset > 0 ? keyboardInset : undefined }}
+      className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden p-3 sm:gap-3 sm:p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <Tabs value={mode} onValueChange={(v) => setMode(v as "pty" | "exec")}>
             <TabsList>
               <TabsTrigger value="pty" disabled={!hasPty}>
-                Interactive PTY
+                <span className="sm:hidden">PTY</span>
+                <span className="hidden sm:inline">Interactive PTY</span>
               </TabsTrigger>
               <TabsTrigger value="exec" disabled={!hasExec}>
-                One-shot Exec
+                <span className="sm:hidden">Exec</span>
+                <span className="hidden sm:inline">One-shot Exec</span>
               </TabsTrigger>
             </TabsList>
           </Tabs>
 
           {detail.fs_roots.length > 0 && (
             <Select value={cwdChoice} onValueChange={setCwdChoice}>
-              <SelectTrigger uiSize="sm" aria-label="Working directory" className="w-40 font-mono">
+              <SelectTrigger uiSize="sm" aria-label="Working directory" className="w-32 font-mono sm:w-40">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -289,13 +359,27 @@ export function TerminalTab({
               variant={connState === "open" ? "ok" : connState === "error" ? "error" : "neutral"}
               className="font-mono"
             >
-              {connState} · {dims.cols}×{dims.rows}
+              <span>{connState}</span>
+              <span className="hidden sm:inline">
+                {" "}
+                · {dims.cols}×{dims.rows}
+              </span>
             </Badge>
           )}
         </div>
 
         {mode === "pty" && (
           <div className="flex items-center gap-1.5">
+            <Button
+              variant={keysBarOpen ? "selected" : "secondary"}
+              size="xs"
+              onClick={() => setKeysBarOverride((v) => !(v ?? (!isDesktop || isCoarse)))}
+              aria-label="Toggle terminal key bar"
+              title="Toggle terminal key bar"
+            >
+              <Command />
+              <span className="hidden sm:inline">Keys</span>
+            </Button>
             <Button
               variant="secondary"
               size="xs"
@@ -308,9 +392,10 @@ export function TerminalTab({
               variant="secondary"
               size="xs"
               onClick={() => setReconnectSeq((n) => n + 1)}
+              aria-label="Reconnect terminal"
             >
               <RefreshCw />
-              Reconnect
+              <span className="hidden sm:inline">Reconnect</span>
             </Button>
           </div>
         )}
@@ -334,12 +419,124 @@ export function TerminalTab({
               {connError}
             </div>
           )}
-          <div ref={termHostRef} className="min-h-[320px] flex-1 overflow-hidden p-2" />
+          <div ref={termHostRef} className="min-h-[220px] flex-1 overflow-hidden p-2 sm:min-h-[320px]" />
+          {keysBarOpen && (
+            <div className="flex items-center gap-1 overflow-x-auto border-t border-line-subtle bg-raised px-2 py-1.5">
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x1b")}
+              >
+                Esc
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\t")}
+              >
+                Tab
+              </Button>
+              <Button
+                variant={ctrlSticky ? "default" : "secondary"}
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => setCtrlSticky((v) => !v)}
+              >
+                Ctrl
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={sendSigint}
+              >
+                ^C
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x04")}
+              >
+                ^D
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x0c")}
+              >
+                ^L
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x1b[D")}
+              >
+                ←
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x1b[A")}
+              >
+                ↑
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x1b[B")}
+              >
+                ↓
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("\x1b[C")}
+              >
+                →
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("/")}
+              >
+                /
+              </Button>
+              <Button
+                variant="secondary"
+                size="xs"
+                className="shrink-0 font-mono"
+                disabled={connState !== "open"}
+                onClick={() => sendPtyBytes("|")}
+              >
+                |
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-          <form onSubmit={runOneShot} className="flex items-center gap-2">
-            <div className="relative flex-1">
+          <form onSubmit={runOneShot} className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-0 flex-1">
               <Terminal className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
               <Input
                 value={execCmd}
@@ -371,7 +568,7 @@ export function TerminalTab({
             )}
           </form>
 
-          <pre className="min-h-[260px] flex-1 overflow-auto rounded-[8px] border border-line bg-editor-bg p-3.5 font-mono text-xs leading-5">
+          <pre className="min-h-[220px] flex-1 overflow-auto rounded-[8px] border border-line bg-editor-bg p-3 font-mono text-xs leading-5 sm:min-h-[260px] sm:p-3.5">
             {execLines.length === 0 ? (
               <span className="text-fg-muted">
                 Enter a shell command above and press Run to stream stdout and stderr.

@@ -60,7 +60,7 @@ export function JoinTokensPanel({
   };
 
   return (
-    <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+    <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 sm:gap-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-3">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold">

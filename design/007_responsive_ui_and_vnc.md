@@ -230,7 +230,7 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - [x] Update `ScreenTab.tsx` layout (`xl:` clipboard column, fullscreen trigger, mobile toolbar)
   - [x] Verify live against `vd1` on desktop and mobile viewport and run `npm --prefix web run build`
 
-### Phase 3 — Responsive Machines Fleet, Mobile Terminal, and Machine Tabs · deps: P1, P2 · IN PROGRESS
+### Phase 3 — Responsive Machines Fleet, Mobile Terminal, and Machine Tabs · deps: P1, P2 · ✅ DONE
 
 - **Deliverables:**
   - [web/src/features/machines/MachinesPage.tsx](file:///home/malay/Code/brevity/web/src/features/machines/MachinesPage.tsx): replace `min-[960px]:` with `lg:`. On `< lg`, show the full-screen fleet list at `/:tenant/machines` by disabling `filteredMachines[0]` auto-selection when `!isDesktop`. Hide the inline fleet `<aside>` on detail and tokens routes, add a Back button and fleet switcher `Sheet`, and shorten mobile header and tab labels.
@@ -241,13 +241,13 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - At `390x844`, open `/:tenant/machines` and verify the full-height fleet list appears without a detail pane below it. Tap `vd1` and verify the fleet list hides, Back returns to the list, and the fleet `Sheet` switches machines. Verify the `Screen` canvas receives at least 55% of viewport height before fullscreen.
   - Open `Terminal` at `390x844`: verify extra-key strip sends `Ctrl+C`, `Tab`, and arrow keys to the live PTY on `vd1`, and verify `Services` and `Overview` have zero horizontal page overflow.
 - **Checklist:**
-  - [ ] Convert `MachinesPage.tsx` to `lg:` desktop rail and `< lg` master-detail + fleet switcher `Sheet`
-  - [ ] Compact `MachinesPage` header and tab labels on small viewports
-  - [ ] Add mobile extra-key bar and `visualViewport` resize handling to `TerminalTab.tsx`
-  - [ ] Fix overflow and modal grids in `OverviewTab.tsx`, `ServicesTab.tsx`, and `JoinTokensPanel.tsx`
-  - [ ] Verify live on `vd1` at `390x844` and `1440x900` and run `npm --prefix web run build`
+  - [x] Convert `MachinesPage.tsx` to `lg:` desktop rail and `< lg` master-detail + fleet switcher `Sheet`
+  - [x] Compact `MachinesPage` header and tab labels on small viewports
+  - [x] Add mobile extra-key bar and `visualViewport` resize handling to `TerminalTab.tsx`
+  - [x] Fix overflow and modal grids in `OverviewTab.tsx`, `ServicesTab.tsx`, and `JoinTokensPanel.tsx`
+  - [x] Verify live on `vd1` at `390x844` and `1440x900` and run `npm --prefix web run build`
 
-### Phase 4 — Responsive Files, Machine Files, and Blobs Workspaces · deps: P1 · —
+### Phase 4 — Responsive Files, Machine Files, and Blobs Workspaces · deps: P1 · IN PROGRESS
 
 - **Deliverables:**
   - [web/src/components/MonacoCodeEditor.tsx](file:///home/malay/Code/brevity/web/src/components/MonacoCodeEditor.tsx): pass `renderSideBySide: isDesktop` in `MonacoDiffViewer` so `412` conflict diffs render inline on `< lg`.
