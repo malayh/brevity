@@ -386,7 +386,7 @@ export function ViewConfigModal({
               )}
 
               {viewType === "grid" && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label>Group by column</Label>
                     <Select
@@ -427,7 +427,7 @@ export function ViewConfigModal({
               )}
 
               {viewType === "calendar" && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label>Date column *</Label>
                     <Select value={dateColumn} onValueChange={setDateColumn}>
@@ -462,7 +462,7 @@ export function ViewConfigModal({
               )}
 
               {viewType === "gallery" && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label>Cover image column</Label>
                     <Select
@@ -501,7 +501,7 @@ export function ViewConfigModal({
               )}
 
               {viewType === "list" && (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="flex flex-col gap-1.5">
                     <Label>Title column</Label>
                     <Select value={titleColumn} onValueChange={setTitleColumn}>
@@ -552,7 +552,7 @@ export function ViewConfigModal({
 
               <div className="flex flex-col gap-1.5">
                 <Label>Visible fields</Label>
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {cols.map((c) => (
                     <label
                       key={c.name}
@@ -570,7 +570,7 @@ export function ViewConfigModal({
             </div>
           </div>
 
-          <DialogFooter className="justify-between">
+          <DialogFooter className="flex-wrap justify-between">
             <div className="flex items-center gap-1.5">
               {isEdit && (
                 <>

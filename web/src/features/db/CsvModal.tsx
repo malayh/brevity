@@ -157,11 +157,11 @@ export function ImportModal({
               <div className="font-medium">Map columns ({parsedRows.length} rows ready)</div>
               <div className="flex flex-col gap-1.5">
                 {sourceCols.map((src) => (
-                  <div key={src} className="grid grid-cols-[1fr_24px_1fr] items-center gap-2">
+                  <div key={src} className="grid grid-cols-1 items-center gap-1.5 sm:grid-cols-[1fr_24px_1fr] sm:gap-2">
                     <span className="truncate rounded-[6px] border border-line-subtle bg-raised px-2 py-1 font-mono">
                       {src}
                     </span>
-                    <span className="text-center text-fg-muted">→</span>
+                    <span className="hidden text-center text-fg-muted sm:inline">→</span>
                     <Select
                       value={mapping[src] || SKIP}
                       onValueChange={(v) =>

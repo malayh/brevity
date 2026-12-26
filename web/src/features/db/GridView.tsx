@@ -301,7 +301,7 @@ export function GridView({
         <thead>
           <tr className="sticky top-0 z-10 border-b border-line bg-surface">
             <th className="w-9 border-r border-line-subtle px-2 py-2" />
-            <th className="w-9 border-r border-line-subtle px-2 py-2" />
+            <th className="sticky left-0 z-20 w-9 border-r border-line-subtle bg-surface px-2 py-2" />
             {visibleCols.map((col) => (
               <th
                 key={col.name}
@@ -387,7 +387,7 @@ export function GridView({
                     onCheckedChange={() => onToggleSelect(item.rowKey)}
                   />
                 </td>
-                <td className="w-9 border-r border-line-subtle px-1.5 py-1 align-middle">
+                <td className="sticky left-0 z-[5] w-9 border-r border-line-subtle bg-surface px-1.5 py-1 align-middle">
                   <Button
                     variant="ghost"
                     size="icon-xs"

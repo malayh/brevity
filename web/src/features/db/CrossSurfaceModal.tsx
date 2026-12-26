@@ -163,7 +163,7 @@ export function CrossSurfaceModal({
           )}
         </div>
 
-        <DialogFooter className="justify-between">
+        <DialogFooter className="flex-wrap justify-between">
           <Button variant="secondary" size="default" asChild>
             <Link to={targetHref} onClick={onClose}>
               <ExternalLink />

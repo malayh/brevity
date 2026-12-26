@@ -17,7 +17,9 @@ import {
   LayoutGrid,
   List,
   Lock,
+  MoreHorizontal,
   Network,
+  PanelLeft,
   Plus,
   Rows3,
   Search,
@@ -31,6 +33,12 @@ import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown"
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -40,6 +48,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   getTenantCatalogApi,
   listAuditApi,
@@ -178,6 +187,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
   >(null);
   const [surfaceRef, setSurfaceRef] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
+  const [tablesDrawerOpen, setTablesDrawerOpen] = useState(false);
   const [viewModal, setViewModal] = useState<
     null | { mode: "create" | "settings"; view: UiViewRecord | null }
   >(null);
@@ -320,28 +330,217 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
 
   const activeFilterCount = countFilterConditions(cleanedFilter);
 
+  const sidebarInner = (
+    <div className="h-full overflow-y-auto bg-surface px-2 py-2.5">
+      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+        Schemas &amp; tables ({totalVisibleTables})
+      </div>
+      {visibleCatalogApps.length === 0 ? (
+        <div className="px-2 py-2 text-xs text-fg-muted">No app schemas in tenant.</div>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          {visibleCatalogApps.map((entry) => (
+            <div key={entry.app.id} className="flex flex-col gap-0.5">
+              <div className="flex items-center justify-between px-2 py-0.5 font-mono text-[11px] font-semibold text-fg-muted">
+                <span className="truncate">{entry.app.slug}</span>
+                <span className="text-[10px]">v{entry.app.schema_version}</span>
+              </div>
+              {entry.tables.length === 0 ? (
+                <div className="px-2 py-1 text-[11px] text-fg-muted">No tables</div>
+              ) : (
+                entry.tables.map((t) => {
+                  const isAct =
+                    section === "tables" &&
+                    entry.app.slug === app &&
+                    t.name === activeTable?.name;
+                  return (
+                    <button
+                      key={`${entry.app.slug}.${t.name}`}
+                      type="button"
+                      onClick={() => {
+                        setTablesDrawerOpen(false);
+                        navigate(
+                          `/${tenant}/db/${encodeURIComponent(entry.app.slug)}/tables/${encodeURIComponent(t.name)}${querySuffix}`,
+                        );
+                      }}
+                      className={cn(
+                        "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+                        isAct
+                          ? "bg-selected font-medium text-fg"
+                          : "text-fg-secondary hover:bg-hover hover:text-fg",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <Table2
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isAct ? "text-brand-fg" : "text-fg-muted",
+                          )}
+                        />
+                        <span className="truncate font-mono">{t.name}</span>
+                      </span>
+                      <span className="font-mono text-[10px] text-fg-muted tabular-nums">
+                        {t.row_estimate}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {activeTable && app && (
+        <>
+          <div className="mt-3 flex items-center justify-between px-2 py-1">
+            <span className="truncate text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+              Views · {activeTable.name}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="Create view"
+              onClick={() => {
+                setTablesDrawerOpen(false);
+                setViewModal({ mode: "create", view: null });
+              }}
+            >
+              <Plus />
+            </Button>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setTablesDrawerOpen(false);
+              navigate(
+                `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}${querySuffix}`,
+              );
+            }}
+            className={cn(
+              "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+              section === "tables" && !activeView
+                ? "bg-selected font-medium text-fg"
+                : "text-fg-secondary hover:bg-hover hover:text-fg",
+            )}
+          >
+            <Table2 className="h-3.5 w-3.5 text-fg-muted" />
+            <span className="truncate">Default grid</span>
+          </button>
+          {tableViews.map((v) => {
+            const isAct = section === "tables" && activeView?.id === v.id;
+            return (
+              <div key={v.id} className="flex items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTablesDrawerOpen(false);
+                    navigate(
+                      `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}${querySuffix}`,
+                    );
+                  }}
+                  className={cn(
+                    "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+                    isAct
+                      ? "bg-selected font-medium text-fg"
+                      : "text-fg-secondary hover:bg-hover hover:text-fg",
+                  )}
+                >
+                  {viewIcon(v.view_type)}
+                  <span className="truncate">{v.name}</span>
+                  {v.visibility === "personal" && (
+                    <Lock className="ml-auto h-3 w-3 shrink-0 text-fg-muted" />
+                  )}
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  title="Configure view"
+                  onClick={() => {
+                    setTablesDrawerOpen(false);
+                    setViewModal({ mode: "settings", view: v });
+                  }}
+                >
+                  <SlidersHorizontal />
+                </Button>
+              </div>
+            );
+          })}
+        </>
+      )}
+
+      <div className="mt-3 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+        Tenant tools
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          setTablesDrawerOpen(false);
+          navigate(`/${tenant}/db/sql${querySuffix}`);
+        }}
+        className={cn(
+          "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+          section === "sql"
+            ? "bg-selected font-medium text-fg"
+            : "text-fg-secondary hover:bg-hover hover:text-fg",
+        )}
+      >
+        <Terminal className="h-3.5 w-3.5 text-fg-muted" />
+        <span>SQL Console</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setTablesDrawerOpen(false);
+          navigate(`/${tenant}/db/schema${querySuffix}`);
+        }}
+        className={cn(
+          "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
+          section === "schema"
+            ? "bg-selected font-medium text-fg"
+            : "text-fg-secondary hover:bg-hover hover:text-fg",
+        )}
+      >
+        <Network className="h-3.5 w-3.5 text-fg-muted" />
+        <span>Schema ERD</span>
+      </button>
+    </div>
+  );
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <header className="flex min-h-12 flex-wrap items-center justify-between gap-3 border-b border-line-subtle bg-surface px-4 py-2">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-2 text-base font-semibold tracking-tight">
-            <Database className="h-4 w-4 text-brand-fg" />
-            {section === "sql"
-              ? "SQL Console"
-              : section === "schema"
-                ? "Schema ERD & Migrations"
-                : activeTable
-                  ? `${app}.${activeTable.name}`
-                  : "Database"}
+      <header className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-surface px-3 py-2 sm:gap-3 sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            className="lg:hidden"
+            onClick={() => setTablesDrawerOpen(true)}
+            aria-label="Open tables and views"
+          >
+            <PanelLeft />
+            <span>Tables</span>
+          </Button>
+          <span className="inline-flex min-w-0 items-center gap-2 text-sm font-semibold tracking-tight sm:text-base">
+            <Database className="h-4 w-4 shrink-0 text-brand-fg" />
+            <span className="truncate">
+              {section === "sql"
+                ? "SQL Console"
+                : section === "schema"
+                  ? "Schema ERD"
+                  : activeTable
+                    ? `${app}.${activeTable.name}`
+                    : "Database"}
+            </span>
           </span>
           {section === "tables" && catalog && (
-            <Badge variant="neutral" className="font-mono">
+            <Badge variant="neutral" className="hidden font-mono sm:inline-flex">
               <Lock />
               {app} v{catalog.schema_version} · read-only
             </Badge>
           )}
           {lastAgentWrite && (
-            <Badge variant="info">
+            <Badge variant="info" className="hidden sm:inline-flex">
               <Bot />
               agent:{lastAgentWrite.agent_id}
             </Badge>
@@ -356,13 +555,19 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
           />
           {section === "tables" && activeTable && (
             <>
-              <Button variant="secondary" size="sm" onClick={() => setImportOpen(true)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="hidden sm:inline-flex"
+                onClick={() => setImportOpen(true)}
+              >
                 <Upload />
                 Import
               </Button>
               <Button
                 variant="secondary"
                 size="sm"
+                className="hidden sm:inline-flex"
                 onClick={() =>
                   exportRowsCsv(
                     activeTable.name,
@@ -377,182 +582,74 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               <Button
                 variant="secondary"
                 size="sm"
+                className="hidden sm:inline-flex"
                 onClick={() => exportRowsJson(activeTable.name, rows)}
               >
                 JSON
               </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="secondary"
+                    size="icon-sm"
+                    className="sm:hidden"
+                    aria-label="More table actions"
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setImportOpen(true)}>
+                    <span className="inline-flex items-center gap-2">
+                      <Upload className="h-3.5 w-3.5" />
+                      Import CSV / JSON
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() =>
+                      exportRowsCsv(
+                        activeTable.name,
+                        activeTable.columns.filter((c) => !hiddenCols.has(c.name)).map((c) => c.name),
+                        rows,
+                      )
+                    }
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Download className="h-3.5 w-3.5" />
+                      Export CSV
+                    </span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => exportRowsJson(activeTable.name, rows)}>
+                    <span className="inline-flex items-center gap-2">
+                      <Download className="h-3.5 w-3.5" />
+                      Export JSON
+                    </span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
               <Button
                 variant="default"
                 size="sm"
                 onClick={() => setDrawerState({ isNew: true, row: null })}
               >
                 <Plus />
-                Add row
+                <span>Add row</span>
               </Button>
             </>
           )}
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-        <aside className="max-h-44 shrink-0 overflow-y-auto border-b border-line-subtle bg-surface px-2 py-2.5 min-[960px]:max-h-none min-[960px]:w-[216px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[240px]">
-          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            Schemas &amp; tables ({totalVisibleTables})
-          </div>
-          {visibleCatalogApps.length === 0 ? (
-            <div className="px-2 py-2 text-xs text-fg-muted">No app schemas in tenant.</div>
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              {visibleCatalogApps.map((entry) => (
-                <div key={entry.app.id} className="flex flex-col gap-0.5">
-                  <div className="flex items-center justify-between px-2 py-0.5 font-mono text-[11px] font-semibold text-fg-muted">
-                    <span className="truncate">{entry.app.slug}</span>
-                    <span className="text-[10px]">v{entry.app.schema_version}</span>
-                  </div>
-                  {entry.tables.length === 0 ? (
-                    <div className="px-2 py-1 text-[11px] text-fg-muted">No tables</div>
-                  ) : (
-                    entry.tables.map((t) => {
-                      const isAct =
-                        section === "tables" &&
-                        entry.app.slug === app &&
-                        t.name === activeTable?.name;
-                      return (
-                        <button
-                          key={`${entry.app.slug}.${t.name}`}
-                          type="button"
-                          onClick={() =>
-                            navigate(
-                              `/${tenant}/db/${encodeURIComponent(entry.app.slug)}/tables/${encodeURIComponent(t.name)}${querySuffix}`,
-                            )
-                          }
-                          className={cn(
-                            "flex h-7 w-full cursor-pointer items-center justify-between gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                            isAct
-                              ? "bg-selected font-medium text-fg"
-                              : "text-fg-secondary hover:bg-hover hover:text-fg",
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Table2
-                              className={cn(
-                                "h-3.5 w-3.5 shrink-0",
-                                isAct ? "text-brand-fg" : "text-fg-muted",
-                              )}
-                            />
-                            <span className="truncate font-mono">{t.name}</span>
-                          </span>
-                          <span className="font-mono text-[10px] text-fg-muted tabular-nums">
-                            {t.row_estimate}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+      <Sheet open={tablesDrawerOpen} onOpenChange={setTablesDrawerOpen}>
+        <SheetContent side="left" className="p-0 lg:hidden">
+          <SheetTitle className="sr-only">Schemas, tables, and views</SheetTitle>
+          {sidebarInner}
+        </SheetContent>
+      </Sheet>
 
-          {activeTable && app && (
-            <>
-              <div className="mt-3 flex items-center justify-between px-2 py-1">
-                <span className="truncate text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-                  Views · {activeTable.name}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  title="Create view"
-                  onClick={() => setViewModal({ mode: "create", view: null })}
-                >
-                  <Plus />
-                </Button>
-              </div>
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(
-                    `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}${querySuffix}`,
-                  )
-                }
-                className={cn(
-                  "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                  section === "tables" && !activeView
-                    ? "bg-selected font-medium text-fg"
-                    : "text-fg-secondary hover:bg-hover hover:text-fg",
-                )}
-              >
-                <Table2 className="h-3.5 w-3.5 text-fg-muted" />
-                <span className="truncate">Default grid</span>
-              </button>
-              {tableViews.map((v) => {
-                const isAct = section === "tables" && activeView?.id === v.id;
-                return (
-                  <div key={v.id} className="flex items-center gap-0.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        navigate(
-                          `/${tenant}/db/${encodeURIComponent(app)}/tables/${encodeURIComponent(activeTable.name)}/views/${encodeURIComponent(v.id)}${querySuffix}`,
-                        )
-                      }
-                      className={cn(
-                        "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-                        isAct
-                          ? "bg-selected font-medium text-fg"
-                          : "text-fg-secondary hover:bg-hover hover:text-fg",
-                      )}
-                    >
-                      {viewIcon(v.view_type)}
-                      <span className="truncate">{v.name}</span>
-                      {v.visibility === "personal" && (
-                        <Lock className="ml-auto h-3 w-3 shrink-0 text-fg-muted" />
-                      )}
-                    </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      title="Configure view"
-                      onClick={() => setViewModal({ mode: "settings", view: v })}
-                    >
-                      <SlidersHorizontal />
-                    </Button>
-                  </div>
-                );
-              })}
-            </>
-          )}
-
-          <div className="mt-3 px-2 py-1 text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-            Tenant tools
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate(`/${tenant}/db/sql${querySuffix}`)}
-            className={cn(
-              "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-              section === "sql"
-                ? "bg-selected font-medium text-fg"
-                : "text-fg-secondary hover:bg-hover hover:text-fg",
-            )}
-          >
-            <Terminal className="h-3.5 w-3.5 text-fg-muted" />
-            <span>SQL Console</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate(`/${tenant}/db/schema${querySuffix}`)}
-            className={cn(
-              "flex h-7 w-full cursor-pointer items-center gap-1.5 rounded-[6px] px-2 text-left text-xs transition-colors",
-              section === "schema"
-                ? "bg-selected font-medium text-fg"
-                : "text-fg-secondary hover:bg-hover hover:text-fg",
-            )}
-          >
-            <Network className="h-3.5 w-3.5 text-fg-muted" />
-            <span>Schema ERD</span>
-          </button>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        <aside className="hidden shrink-0 border-r border-line-subtle bg-surface lg:block lg:w-[216px] xl:w-[240px]">
+          {sidebarInner}
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
@@ -587,7 +684,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
             </div>
           ) : (
             <>
-              <div className="flex items-center gap-1 overflow-x-auto border-b border-line-subtle bg-surface px-4">
+              <div className="flex items-center gap-1 overflow-x-auto border-b border-line-subtle bg-surface px-2 sm:px-4">
                 {(["grid", "list", "kanban", "gallery", "calendar", "form"] as ViewType[]).map(
                   (vt) => (
                     <button
@@ -629,7 +726,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               </div>
 
               {viewMode !== "form" && (
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-3 py-2 text-xs sm:px-4">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       variant={filterOpen || activeFilterCount > 0 ? "default" : "secondary"}
@@ -658,7 +755,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                           Sort{sortSpecs.length > 0 ? ` (${sortSpecs.length})` : ""}
                         </Button>
                       </PopoverTrigger>
-                      <PopoverContent className="w-80">
+                      <PopoverContent className="w-[min(20rem,calc(100vw-1.5rem))]">
                         <div className="mb-2.5 flex items-center justify-between">
                           <span className="font-semibold text-fg">Sort order</span>
                           <Button
@@ -839,7 +936,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
                     )}
                   </div>
 
-                  <div className="relative w-56">
+                  <div className="relative w-full sm:w-56">
                     <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
                     <Input
                       uiSize="sm"
@@ -953,7 +1050,7 @@ export function DbPage({ section = "tables" }: { section?: "tables" | "sql" | "s
               )}
 
               {viewMode !== "form" && (
-                <footer className="flex items-center justify-between border-t border-line-subtle bg-surface px-4 py-1.5 font-mono text-[11px] text-fg-muted">
+                <footer className="flex items-center justify-between border-t border-line-subtle bg-surface px-3 py-1.5 font-mono text-[11px] text-fg-muted sm:px-4">
                   <span>
                     Showing {rows.length === 0 ? 0 : offset + 1}–{offset + rows.length} of {total}
                   </span>

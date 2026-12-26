@@ -13,9 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import type { ColumnSchema, TableSchema } from "@/lib/api";
 import { useToast } from "@/lib/toast";
+import { useMediaQuery } from "@/lib/useMediaQuery";
 import { cn } from "@/lib/utils";
 import { presignBlobApi } from "@/features/blobs/api";
 import { distinctValuesApi, insertRowsApi, patchRowByPkApi } from "./api";
@@ -88,15 +90,15 @@ export function ListView({
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-4 py-3">
+    <div className="flex flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-3 sm:px-4">
       {rows.map((row, idx) => (
         <button
           key={rowKey(table, row, idx)}
           type="button"
           onClick={() => onOpenDrawer(row)}
-          className="flex cursor-pointer items-center justify-between gap-3 rounded-[8px] border border-line-subtle bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-raised"
+          className="flex cursor-pointer flex-col items-start justify-between gap-2 rounded-[8px] border border-line-subtle bg-surface px-3.5 py-2.5 text-left transition-colors hover:border-line-strong hover:bg-raised sm:flex-row sm:items-center sm:gap-3"
         >
-          <div className="min-w-0 flex-1">
+          <div className="w-full min-w-0 flex-1">
             <div className="truncate text-[13px] font-semibold text-fg">
               {String(row[titleCol] ?? "(untitled)")}
             </div>
@@ -106,7 +108,7 @@ export function ListView({
               </div>
             )}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1.5">
             {badgeCols.map((col) => {
               const v = row[col];
               if (v === null || v === undefined || v === "") return null;
@@ -256,7 +258,7 @@ export function KanbanView({
         {!canEdit && <span className="text-warn">Read-only (table has no primary key)</span>}
       </div>
 
-      <div className="flex min-h-0 flex-1 items-start gap-3 overflow-x-auto px-4 py-3.5">
+      <div className="flex min-h-0 flex-1 snap-x snap-mandatory items-start gap-3 overflow-x-auto px-3 py-3.5 sm:px-4">
         {lanes.map((lane) => {
           const laneRows = rows.filter((r, idx) => {
             const k = rowKey(table, r, idx);
@@ -286,7 +288,7 @@ export function KanbanView({
                 void handleDrop(lane);
               }}
               className={cn(
-                "flex max-h-full w-[280px] shrink-0 flex-col rounded-[8px] border bg-surface",
+                "flex max-h-full w-[min(280px,85vw)] shrink-0 snap-start flex-col rounded-[8px] border bg-surface",
                 dragOverLane === lane
                   ? "border-brand ring-2 ring-brand-subtle"
                   : "border-line-subtle",
@@ -502,6 +504,9 @@ export function CalendarView({
   onChanged: () => void;
 }) {
   const toast = useToast();
+  const isMd = useMediaQuery("(min-width: 768px)");
+  const [calModeOverride, setCalModeOverride] = useState<"agenda" | "month" | null>(null);
+  const calMode = calModeOverride ?? (isMd ? "month" : "agenda");
   const dateCols = table.columns.filter((c) => /date|timestamp/i.test(c.pg_type));
   const defaultDateCol =
     config.calendar?.dateColumn || dateCols[0]?.name || table.columns[0]?.name || "";
@@ -557,8 +562,19 @@ export function CalendarView({
   for (let i = 0; i < firstDow; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(d);
 
+  const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}-`;
+  const agendaDays = useMemo(() => {
+    const out: Array<{ iso: string; day: number; items: Array<{ row: Record<string, unknown>; idx: number }> }> = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${monthPrefix}${String(d).padStart(2, "0")}`;
+      const items = eventsByDay.get(iso);
+      if (items && items.length > 0) out.push({ iso, day: d, items });
+    }
+    return out;
+  }, [daysInMonth, monthPrefix, eventsByDay]);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-4">
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-3 sm:p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
           <Button
@@ -568,7 +584,7 @@ export function CalendarView({
           >
             <ChevronLeft />
           </Button>
-          <span className="min-w-36 text-center text-sm font-semibold">{monthLabel}</span>
+          <span className="min-w-32 text-center text-sm font-semibold sm:min-w-36">{monthLabel}</span>
           <Button
             variant="secondary"
             size="icon-sm"
@@ -578,67 +594,121 @@ export function CalendarView({
           </Button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="text-fg-muted">Date column:</span>
-          <Select value={dateCol} onValueChange={setDateCol}>
-            <SelectTrigger uiSize="sm" className="w-40 font-mono">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(dateCols.length > 0 ? dateCols : table.columns).map((c) => (
-                <SelectItem key={c.name} value={c.name} className="font-mono">
-                  {c.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="flex flex-wrap items-center gap-2">
+          <Tabs
+            value={calMode}
+            onValueChange={(v) => setCalModeOverride(v === "month" ? "month" : "agenda")}
+          >
+            <TabsList>
+              <TabsTrigger value="agenda">Agenda</TabsTrigger>
+              <TabsTrigger value="month">Month</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex items-center gap-1.5">
+            <span className="hidden text-fg-muted sm:inline">Date column:</span>
+            <Select value={dateCol} onValueChange={setDateCol}>
+              <SelectTrigger uiSize="sm" className="w-36 font-mono sm:w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(dateCols.length > 0 ? dateCols : table.columns).map((c) => (
+                  <SelectItem key={c.name} value={c.name} className="font-mono">
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </div>
 
-      <div className="grid min-w-[700px] grid-cols-7 overflow-hidden rounded-[8px] border-t border-l border-line bg-surface text-xs">
-        {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dow) => (
-          <div
-            key={dow}
-            className="border-r border-b border-line bg-raised px-2 py-1.5 text-[11px] font-semibold text-fg-muted"
-          >
-            {dow}
+      {calMode === "agenda" ? (
+        agendaDays.length === 0 ? (
+          <div className="grid flex-1 place-items-center rounded-[8px] border border-line bg-surface p-6 text-center text-xs text-fg-muted">
+            No dated records in {monthLabel}.
           </div>
-        ))}
-        {cells.map((day, idx) => {
-          if (day === null) {
-            return (
-              <div key={`pad-${idx}`} className="min-h-24 border-r border-b border-line-subtle opacity-30" />
-            );
-          }
-          const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-          const items = eventsByDay.get(iso) ?? [];
-          return (
-            <div
-              key={iso}
-              onDragOver={(e) => canEdit && e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                void handleDropDay(iso);
-              }}
-              className="flex min-h-24 flex-col gap-1 border-r border-b border-line-subtle p-1.5"
-            >
-              <span className="font-mono text-[11px] text-fg-muted tabular-nums">{day}</span>
-              {items.map(({ row, idx: rowIdx }) => (
-                <button
-                  key={rowKey(table, row, rowIdx)}
-                  type="button"
-                  draggable={canEdit}
-                  onDragStart={() => setDraggedIdx(rowIdx)}
-                  onClick={() => onOpenDrawer(row)}
-                  className="cursor-pointer truncate rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-left text-[11px] text-fg ring-1 ring-inset ring-brand-border hover:brightness-110"
+        ) : (
+          <div className="flex flex-col gap-2.5">
+            {agendaDays.map(({ iso, day, items }) => {
+              const label = new Date(year, month, day).toLocaleDateString("en-US", {
+                weekday: "short",
+                month: "short",
+                day: "numeric",
+              });
+              return (
+                <Card key={iso} className="overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-line-subtle bg-raised px-3 py-1.5 text-xs">
+                    <span className="font-semibold text-fg">{label}</span>
+                    <span className="font-mono text-[11px] text-fg-muted">{items.length}</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5 p-2">
+                    {items.map(({ row, idx: rowIdx }) => (
+                      <button
+                        key={rowKey(table, row, rowIdx)}
+                        type="button"
+                        onClick={() => onOpenDrawer(row)}
+                        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] border border-brand-border bg-brand-subtle px-2.5 py-2 text-left text-xs text-fg hover:brightness-110"
+                      >
+                        <span className="truncate font-medium">
+                          {String(row[titleCol] ?? "(untitled)")}
+                        </span>
+                        <span className="shrink-0 font-mono text-[10px] text-fg-secondary">{iso}</span>
+                      </button>
+                    ))}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <div className="overflow-x-auto">
+          <div className="grid min-w-[700px] grid-cols-7 overflow-hidden rounded-[8px] border-t border-l border-line bg-surface text-xs">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((dow) => (
+              <div
+                key={dow}
+                className="border-r border-b border-line bg-raised px-2 py-1.5 text-[11px] font-semibold text-fg-muted"
+              >
+                {dow}
+              </div>
+            ))}
+            {cells.map((day, idx) => {
+              if (day === null) {
+                return (
+                  <div key={`pad-${idx}`} className="min-h-24 border-r border-b border-line-subtle opacity-30" />
+                );
+              }
+              const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+              const items = eventsByDay.get(iso) ?? [];
+              return (
+                <div
+                  key={iso}
+                  onDragOver={(e) => canEdit && e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    void handleDropDay(iso);
+                  }}
+                  className="flex min-h-24 flex-col gap-1 border-r border-b border-line-subtle p-1.5"
                 >
-                  {String(row[titleCol] ?? "(untitled)")}
-                </button>
-              ))}
-            </div>
-          );
-        })}
-      </div>
+                  <span className="font-mono text-[11px] text-fg-muted tabular-nums">{day}</span>
+                  {items.map(({ row, idx: rowIdx }) => (
+                    <button
+                      key={rowKey(table, row, rowIdx)}
+                      type="button"
+                      draggable={canEdit}
+                      onDragStart={() => setDraggedIdx(rowIdx)}
+                      onClick={() => onOpenDrawer(row)}
+                      className="cursor-pointer truncate rounded-[4px] bg-brand-subtle px-1.5 py-0.5 text-left text-[11px] text-fg ring-1 ring-inset ring-brand-border hover:brightness-110"
+                    >
+                      {String(row[titleCol] ?? "(untitled)")}
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -688,7 +758,7 @@ export function FormView({
   };
 
   return (
-    <div className="flex flex-1 items-start justify-center overflow-y-auto p-6">
+    <div className="flex flex-1 items-start justify-center overflow-y-auto p-3 sm:p-6">
       <Card className="w-full max-w-[560px] p-5">
         <form onSubmit={handleSubmit} className="flex flex-col gap-3.5 text-xs">
           <div>

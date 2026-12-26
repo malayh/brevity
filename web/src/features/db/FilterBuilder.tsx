@@ -87,7 +87,7 @@ export function FilterBuilder({
   const firstCol = columns[0]?.name || "";
 
   return (
-    <div className="flex flex-col gap-2 border-b border-line bg-surface px-4 py-2.5 text-xs">
+    <div className="flex flex-col gap-2 border-b border-line bg-surface px-3 py-2.5 text-xs sm:px-4">
       <GroupEditor
         group={value}
         columns={columns}
@@ -144,7 +144,7 @@ function GroupEditor({
     <div
       className={cn(
         "flex flex-col gap-2",
-        depth > 0 && "ml-4 rounded-[6px] border border-line bg-canvas p-2.5",
+        depth > 0 && "ml-2 rounded-[6px] border border-line bg-canvas p-2.5 sm:ml-4",
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -240,7 +240,7 @@ function ConditionRow({
         value={condition.column}
         onValueChange={(v) => onChange({ ...condition, column: v })}
       >
-        <SelectTrigger uiSize="sm" className="w-40 font-mono">
+        <SelectTrigger uiSize="sm" className="w-full font-mono sm:w-40">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -256,7 +256,7 @@ function ConditionRow({
         value={condition.op}
         onValueChange={(v) => onChange({ ...condition, op: v as FilterOp })}
       >
-        <SelectTrigger uiSize="sm" className="w-32">
+        <SelectTrigger uiSize="sm" className="w-full sm:w-32">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -274,7 +274,7 @@ function ConditionRow({
             value={displayVal || NONE}
             onValueChange={(v) => onChange({ ...condition, value: v === NONE ? "" : v })}
           >
-            <SelectTrigger uiSize="sm" className="w-40">
+            <SelectTrigger uiSize="sm" className="w-full sm:w-40">
               <SelectValue placeholder="Select value..." />
             </SelectTrigger>
             <SelectContent>
@@ -292,7 +292,7 @@ function ConditionRow({
             value={displayVal}
             onChange={(e) => onChange({ ...condition, value: e.target.value })}
             placeholder={condition.op === "in" || condition.op === "not_in" ? "val1, val2" : "Value..."}
-            className="w-44 font-mono"
+            className="min-w-0 flex-1 font-mono sm:w-44 sm:flex-none"
           />
         ))}
 

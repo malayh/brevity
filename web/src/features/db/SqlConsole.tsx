@@ -6,6 +6,7 @@ import {
   FilePlus,
   GitBranch,
   Lock,
+  PanelLeft,
   Pencil,
   Play,
   Plus,
@@ -32,6 +33,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import {
   Table,
   TableBody,
@@ -106,6 +108,7 @@ export function SqlConsole({
   const [runError, setRunError] = useState<string | null>(null);
   const [saveModal, setSaveModal] = useState<null | { existing: SavedQueryRecord | null }>(null);
   const [deleteTarget, setDeleteTarget] = useState<SavedQueryRecord | null>(null);
+  const [savedDrawerOpen, setSavedDrawerOpen] = useState(false);
 
   useEffect(() => {
     if (!activeId && defaultApp && defaultTable && sql === "SELECT 1 AS ok;") {
@@ -178,125 +181,156 @@ export function SqlConsole({
     });
   }, [result]);
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[960px]:flex-row">
-      <aside className="flex max-h-48 shrink-0 flex-col border-b border-line-subtle bg-surface min-[960px]:max-h-none min-[960px]:w-[212px] min-[960px]:border-r min-[960px]:border-b-0 xl:w-[248px]">
-        <div className="flex flex-col gap-2 border-b border-line-subtle p-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
-              Saved queries ({savedQueries.length})
-            </span>
-            <div className="flex items-center gap-0.5">
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                title="New query"
-                onClick={() => {
-                  setActiveId(null);
-                  setSql(
-                    defaultApp && defaultTable
-                      ? `SELECT * FROM ${defaultApp}.${defaultTable} LIMIT 50;`
-                      : "SELECT 1;",
-                  );
-                  setParams([]);
-                }}
-              >
-                <FilePlus />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                title="Save query"
-                onClick={() =>
-                  setSaveModal({ existing: savedQueries.find((x) => x.id === activeId) ?? null })
-                }
-              >
-                <BookmarkPlus />
-              </Button>
-            </div>
-          </div>
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
-            <Input
-              uiSize="sm"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter queries..."
-              className="pl-8"
-            />
+  const savedQueriesInner = (
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex flex-col gap-2 border-b border-line-subtle p-2.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-[0.03em] text-fg-muted">
+            Saved queries ({savedQueries.length})
+          </span>
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="New query"
+              onClick={() => {
+                setSavedDrawerOpen(false);
+                setActiveId(null);
+                setSql(
+                  defaultApp && defaultTable
+                    ? `SELECT * FROM ${defaultApp}.${defaultTable} LIMIT 50;`
+                    : "SELECT 1;",
+                );
+                setParams([]);
+              }}
+            >
+              <FilePlus />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              title="Save query"
+              onClick={() => {
+                setSavedDrawerOpen(false);
+                setSaveModal({ existing: savedQueries.find((x) => x.id === activeId) ?? null });
+              }}
+            >
+              <BookmarkPlus />
+            </Button>
           </div>
         </div>
+        <div className="relative">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-muted" />
+          <Input
+            uiSize="sm"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filter queries..."
+            className="pl-8"
+          />
+        </div>
+      </div>
 
-        <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-1.5">
-          {filteredQueries.length === 0 ? (
-            <div className="p-3 text-center text-xs text-fg-muted">No saved queries yet.</div>
-          ) : (
-            filteredQueries.map((sq) => {
-              const canDel =
-                sq.created_by === me?.user.id || (sq.visibility === "shared" && isOwner);
-              return (
-                <div
-                  key={sq.id}
-                  onClick={() => {
-                    setActiveId(sq.id);
-                    setSql(sq.sql);
-                    setScope(sq.app_slug || ALL_SCHEMAS);
-                    setParams(Array.isArray(sq.params) ? sq.params.map(String) : []);
-                  }}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-1.5 rounded-[6px] border p-2 transition-colors",
-                    activeId === sq.id
-                      ? "border-brand-border bg-selected"
-                      : "border-transparent hover:bg-hover",
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-fg">{sq.name}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                      <Badge variant="neutral">{sq.visibility}</Badge>
-                      <Badge variant="neutral" className="font-mono">
-                        {sq.app_slug || "all apps"}
-                      </Badge>
-                    </div>
-                  </div>
-                  <div
-                    className="flex shrink-0 items-center gap-0.5"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      title="Edit query metadata"
-                      onClick={() => setSaveModal({ existing: sq })}
-                    >
-                      <Pencil />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      disabled={!canDel}
-                      title={
-                        canDel ? "Delete saved query" : "Only creator or tenant owner can delete"
-                      }
-                      className="hover:text-error"
-                      onClick={() => setDeleteTarget(sq)}
-                    >
-                      <Trash2 />
-                    </Button>
+      <div className="flex flex-1 flex-col gap-1 overflow-y-auto p-1.5">
+        {filteredQueries.length === 0 ? (
+          <div className="p-3 text-center text-xs text-fg-muted">No saved queries yet.</div>
+        ) : (
+          filteredQueries.map((sq) => {
+            const canDel =
+              sq.created_by === me?.user.id || (sq.visibility === "shared" && isOwner);
+            return (
+              <div
+                key={sq.id}
+                onClick={() => {
+                  setSavedDrawerOpen(false);
+                  setActiveId(sq.id);
+                  setSql(sq.sql);
+                  setScope(sq.app_slug || ALL_SCHEMAS);
+                  setParams(Array.isArray(sq.params) ? sq.params.map(String) : []);
+                }}
+                className={cn(
+                  "flex cursor-pointer items-start gap-1.5 rounded-[6px] border p-2 transition-colors",
+                  activeId === sq.id
+                    ? "border-brand-border bg-selected"
+                    : "border-transparent hover:bg-hover",
+                )}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-medium text-fg">{sq.name}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-1">
+                    <Badge variant="neutral">{sq.visibility}</Badge>
+                    <Badge variant="neutral" className="font-mono">
+                      {sq.app_slug || "all apps"}
+                    </Badge>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
+                <div
+                  className="flex shrink-0 items-center gap-0.5"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    title="Edit query metadata"
+                    onClick={() => {
+                      setSavedDrawerOpen(false);
+                      setSaveModal({ existing: sq });
+                    }}
+                  >
+                    <Pencil />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    disabled={!canDel}
+                    title={
+                      canDel ? "Delete saved query" : "Only creator or tenant owner can delete"
+                    }
+                    className="hover:text-error"
+                    onClick={() => {
+                      setSavedDrawerOpen(false);
+                      setDeleteTarget(sq);
+                    }}
+                  >
+                    <Trash2 />
+                  </Button>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+      <aside className="hidden shrink-0 border-r border-line-subtle bg-surface lg:flex lg:w-[212px] lg:flex-col xl:w-[248px]">
+        {savedQueriesInner}
       </aside>
 
+      <Sheet open={savedDrawerOpen} onOpenChange={setSavedDrawerOpen}>
+        <SheetContent side="left" className="p-0 lg:hidden">
+          <SheetTitle className="sr-only">Saved queries</SheetTitle>
+          {savedQueriesInner}
+        </SheetContent>
+      </Sheet>
+
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-4 py-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-subtle bg-canvas px-3 py-2 text-xs sm:px-4">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="lg:hidden"
+              onClick={() => setSavedDrawerOpen(true)}
+            >
+              <PanelLeft />
+              Saved ({savedQueries.length})
+            </Button>
             <Select value={scope} onValueChange={setScope}>
-              <SelectTrigger uiSize="sm" aria-label="SQL execution schema" className="w-44 font-mono">
+              <SelectTrigger uiSize="sm" aria-label="SQL execution schema" className="w-36 font-mono sm:w-44">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -332,7 +366,7 @@ export function SqlConsole({
             </Select>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               variant="secondary"
               size="sm"
@@ -355,7 +389,7 @@ export function SqlConsole({
         </div>
 
         {params.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-surface px-4 py-1.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-surface px-3 py-1.5 text-xs sm:px-4">
             {params.map((val, idx) => (
               <div
                 key={idx}
@@ -383,7 +417,7 @@ export function SqlConsole({
           </div>
         )}
 
-        <div className="h-56 shrink-0 border-b border-line">
+        <div className="h-44 shrink-0 border-b border-line sm:h-56">
           <Suspense fallback={<div className="p-4 text-xs text-fg-muted">Loading SQL editor...</div>}>
             <LazyMonaco
               value={sql}
@@ -621,7 +655,7 @@ function SaveQueryModal({
                 onChange={(e) => setName(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label>Visibility</Label>
                 <Tabs

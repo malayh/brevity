@@ -267,7 +267,7 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - [x] Refactor `BlobsPage.tsx` to `lg:` desktop split and `< lg` buckets drawer + full-height preview swap
   - [x] Verify at `390x844` and `1440x900` and run `npm --prefix web run build`
 
-### Phase 5 — Responsive Database Views, SQL Console, ERD, and Modals · deps: P1 · IN PROGRESS
+### Phase 5 — Responsive Database Views, SQL Console, ERD, and Modals · deps: P1 · ✅ DONE
 
 - **Deliverables:**
   - [web/src/features/db/DbPage.tsx](file:///home/malay/Code/brevity/web/src/features/db/DbPage.tsx): replace `min-[960px]:` with `lg:`. On `< lg`, move Schemas/Tables/Views/Tools into a left `Sheet` (`Tables` button), group `Import`, `CSV`, and `JSON` into a `More` dropdown on `< sm`, make search `w-full sm:w-56`, and clamp the Sort popover width (`w-[min(20rem,calc(100vw-1.5rem))]`).
@@ -284,14 +284,14 @@ All HUD elements render inside `containerRef` above the canvas (`z-20`) with saf
   - Verify `GridView` pins the row-open icon sticky left during horizontal scroll, and `CalendarView` opens in `Agenda` mode with a `Month` toggle.
   - Verify `SchemaErdView` `Fit` button fits all table cards in view, and every DB modal fits within `390px` width without clipped footers.
 - **Checklist:**
-  - [ ] Convert `DbPage.tsx` sidebar to `< lg` `Sheet`, compact mobile header actions, and fluid search/popover widths
-  - [ ] Pin row-open column sticky left in `GridView.tsx`
-  - [ ] Move `SqlConsole.tsx` saved queries to `< lg` `Sheet` and make editor/toolbar/modal responsive
-  - [ ] Make `FilterBuilder.tsx` inputs fluid on mobile
-  - [ ] Add Kanban snap sizing and Calendar mobile `Agenda` mode in `ExtraViews.tsx`
-  - [ ] Add `Fit` zoom and wrapping header in `SchemaErdView.tsx`
-  - [ ] Fix responsive grids and wrapping footers in `ViewConfigModal.tsx`, `CrossSurfaceModal.tsx`, and `CsvModal.tsx`
-  - [ ] Verify across all DB views at `390x844` and `1440x900` and run `npm --prefix web run build`
+  - [x] Convert `DbPage.tsx` sidebar to `< lg` `Sheet`, compact mobile header actions, and fluid search/popover widths
+  - [x] Pin row-open column sticky left in `GridView.tsx`
+  - [x] Move `SqlConsole.tsx` saved queries to `< lg` `Sheet` and make editor/toolbar/modal responsive
+  - [x] Make `FilterBuilder.tsx` inputs fluid on mobile
+  - [x] Add Kanban snap sizing and Calendar mobile `Agenda` mode in `ExtraViews.tsx`
+  - [x] Add `Fit` zoom and wrapping header in `SchemaErdView.tsx`
+  - [x] Fix responsive grids and wrapping footers in `ViewConfigModal.tsx`, `CrossSurfaceModal.tsx`, and `CsvModal.tsx`
+  - [x] Verify across all DB views at `390x844` and `1440x900` and run `npm --prefix web run build`
 
 ### Conventions (all phases)
 

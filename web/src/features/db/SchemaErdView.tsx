@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,7 @@ export function SchemaErdView({
   onJumpTable: (appSlug: string, tableName: string) => void;
 }) {
   const [zoom, setZoom] = useState(100);
+  const canvasWrapRef = useRef<HTMLDivElement>(null);
 
   const qualifiedTables = useMemo<QualifiedTable[]>(() => {
     const out: QualifiedTable[] = [];
@@ -129,9 +130,17 @@ export function SchemaErdView({
     [qualifiedTables],
   );
 
+  const fitToWidth = () => {
+    const wrap = canvasWrapRef.current;
+    if (!wrap || positions.width <= 0) return;
+    const avail = Math.max(240, wrap.clientWidth - 28);
+    const next = Math.max(35, Math.min(100, Math.floor((avail / positions.width) * 100)));
+    setZoom(next);
+  };
+
   return (
-    <div className="flex flex-1 flex-col gap-5 overflow-auto p-5">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-1 flex-col gap-4 overflow-auto p-3 sm:gap-5 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
         <div>
           <h2 className="text-sm font-semibold">Cross-Schema Entity-Relationship Diagram (read-only)</h2>
           <p className="text-xs text-fg-secondary">
@@ -139,7 +148,10 @@ export function SchemaErdView({
           </p>
         </div>
         <div className="flex items-center gap-1.5 text-xs">
-          <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.max(60, z - 15))}>
+          <Button variant="secondary" size="xs" onClick={fitToWidth}>
+            Fit
+          </Button>
+          <Button variant="secondary" size="xs" onClick={() => setZoom((z) => Math.max(35, z - 15))}>
             −
           </Button>
           <span className="font-mono text-fg-muted">{zoom}%</span>
@@ -155,6 +167,7 @@ export function SchemaErdView({
         </div>
       ) : (
         <div
+          ref={canvasWrapRef}
           className="overflow-auto rounded-[8px] border border-line p-3"
           style={{
             backgroundImage: "radial-gradient(var(--brv-line) 1px, transparent 1px)",
@@ -162,13 +175,19 @@ export function SchemaErdView({
           }}
         >
           <div
-            className="relative origin-top-left"
             style={{
-              width: positions.width,
-              height: positions.height,
-              transform: `scale(${zoom / 100})`,
+              width: Math.ceil((positions.width * zoom) / 100),
+              height: Math.ceil((positions.height * zoom) / 100),
             }}
           >
+            <div
+              className="relative origin-top-left"
+              style={{
+                width: positions.width,
+                height: positions.height,
+                transform: `scale(${zoom / 100})`,
+              }}
+            >
             <svg className="pointer-events-none absolute inset-0 h-full w-full">
               {edges.map((e) => {
                 const midX = (e.x1 + e.x2) / 2;
@@ -235,6 +254,7 @@ export function SchemaErdView({
                 </div>
               );
             })}
+            </div>
           </div>
         </div>
       )}
