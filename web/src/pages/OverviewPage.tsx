@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, ArrowRight, Bot, Box, Database, FolderTree, Monitor } from "lucide-react";
+import { Archive, ArrowRight, Bot, Box, Database, FolderTree, GitBranch, Monitor } from "lucide-react";
 import { AppFilterDropdown, useAppFilter } from "@/components/AppFilterDropdown";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -67,6 +67,7 @@ export function OverviewPage() {
 
   const totalDirs = visibleApps.reduce((acc, item) => acc + item.dirs.length, 0);
   const totalBuckets = visibleApps.reduce((acc, item) => acc + item.buckets.length, 0);
+  const totalRepos = visibleApps.reduce((acc, item) => acc + (item.repos?.length ?? 0), 0);
   const totalTables = visibleApps.reduce((acc, item) => acc + item.tables.length, 0);
 
   const auditRows = useMemo(
@@ -99,7 +100,7 @@ export function OverviewPage() {
           />
         </header>
 
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <SurfaceCard
             to={`/${tenant}/files${querySuffix}`}
             icon={<FolderTree className="h-4 w-4 text-brand-fg" />}
@@ -113,6 +114,13 @@ export function OverviewPage() {
             title="Blobs"
             metric={`${totalBuckets} buckets`}
             desc="Inspect buckets grouped by app, upload objects, generate presigned links."
+          />
+          <SurfaceCard
+            to={`/${tenant}/code${querySuffix}`}
+            icon={<GitBranch className="h-4 w-4 text-brand-fg" />}
+            title="Code"
+            metric={`${totalRepos} repos`}
+            desc="Browse Git repos, edit files in Monaco, inspect diffs, and merge branches."
           />
           <SurfaceCard
             to={`/${tenant}/db${querySuffix}`}
@@ -177,6 +185,16 @@ export function OverviewPage() {
                       className="rounded border border-line bg-raised px-2 py-1 text-fg-secondary hover:border-brand-border hover:text-fg"
                     >
                       {entry.buckets.length} buckets
+                    </Link>
+                    <Link
+                      to={
+                        entry.repos?.[0]
+                          ? `/${tenant}/code/${entry.app.slug}/${entry.repos[0].name}`
+                          : `/${tenant}/code`
+                      }
+                      className="rounded border border-line bg-raised px-2 py-1 text-fg-secondary hover:border-brand-border hover:text-fg"
+                    >
+                      {entry.repos?.length ?? 0} repos
                     </Link>
                     <Link
                       to={

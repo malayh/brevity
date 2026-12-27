@@ -169,6 +169,18 @@ Two container patterns work with `brevity mount`:
 - Regular file writes bypass kernel writeback cache so concurrent mounts observe updates immediately.
 - Standard developer tools including `git init`, `git add`, `git commit`, editors, and compilers operate directly on mounted paths.
 
+## Code Repository Commands
+
+```bash
+brevity repo ls
+brevity repo ls agents
+brevity repo url agents assistant
+brevity repo clone agents assistant ./assistant
+brevity repo auth-setup
+```
+
+`brevity repo clone` configures repo-local `credential.helper` to `!brevity repo credential-helper`. Future `git pull`, `git fetch`, and `git push` calls authenticate without storing tokens in `.git/config`.
+
 ## Point-in-Time Recovery Commands
 
 ```bash

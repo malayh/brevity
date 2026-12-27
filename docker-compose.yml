@@ -83,6 +83,7 @@ services:
       - "127.0.0.1:50051:50051"
     volumes:
       - brevity_fs:/var/lib/brevity/fs
+      - brevity_git:/var/lib/brevity/git
       - brevity_recovery:/var/lib/brevity/recovery
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz | grep -q '\"fs\":\"ok\"'"]
@@ -157,5 +158,6 @@ volumes:
   brevity_pgdata:
   brevity_minio:
   brevity_fs:
+  brevity_git:
   brevity_recovery:
   brevity_demo_shared:

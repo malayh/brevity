@@ -5,6 +5,7 @@ import { LoginPage } from "./pages/LoginPage";
 import { OverviewPage } from "./pages/OverviewPage";
 import { FilesPage } from "./features/files/FilesPage";
 import { BlobsPage } from "./features/blobs/BlobsPage";
+import { CodePage } from "./features/code/CodePage";
 import { DbPage } from "./features/db/DbPage";
 import { MachinesPage } from "./features/machines/MachinesPage";
 
@@ -119,6 +120,36 @@ export function App() {
             <RequireTenantUser>
               <AppShell>
                 <BlobsPage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/code"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <CodePage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/code/:app/:repo"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <CodePage />
+              </AppShell>
+            </RequireTenantUser>
+          }
+        />
+        <Route
+          path="/:tenant/code/:app/:repo/*"
+          element={
+            <RequireTenantUser>
+              <AppShell>
+                <CodePage />
               </AppShell>
             </RequireTenantUser>
           }

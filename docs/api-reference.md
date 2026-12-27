@@ -17,10 +17,10 @@ All error responses return JSON with `error` and `message` fields.
 
 ### `GET /healthz`
 
-Returns component readiness for PostgreSQL, S3, and the local filesystem directories. Returns `200 OK` when all three report `"ok"` and `503 Service Unavailable` otherwise.
+Returns component readiness for PostgreSQL, S3, local filesystem directories, and Git storage. Returns `200 OK` when all four report `"ok"` and `503 Service Unavailable` otherwise.
 
 ```json
-{"db": "ok", "s3": "ok", "fs": "ok"}
+{"db": "ok", "s3": "ok", "fs": "ok", "git": "ok"}
 ```
 
 ### `POST /v1/bootstrap/admin`
@@ -219,3 +219,26 @@ All machine runtime endpoints require a caller authorized for the machine's tena
 | `PUT /v1/machines/{machine}/clipboard` | `machine:clipboard` | Writes UTF-8 clipboard text (up to `1 MiB`) |
 
 The gRPC server on `:50051` serves `MachineService::Session` for outbound machine daemons (authenticated with `authorization: Bearer brv_mach_...`) and routes `FsService` RPCs carrying `x-brevity-machine: <slug>` metadata to the target machine's open tunnel.
+
+## Code Repositories (Git Smart HTTP and REST)
+
+### Git Smart HTTP (`/v1/git/{tenant}/{app}/{repo}.git`)
+
+Accepts HTTP Basic auth (password set to `brv_...` or `brv_pat_...`) or `Authorization: Bearer`. Missing auth returns `401` with `WWW-Authenticate: Basic realm="Brevity"`.
+
+- `GET /v1/git/{tenant}/{app}/{repo}.git/info/refs?service=git-upload-pack` (`code:read`)
+- `GET /v1/git/{tenant}/{app}/{repo}.git/info/refs?service=git-receive-pack` (`code:write`)
+- `POST /v1/git/{tenant}/{app}/{repo}.git/git-upload-pack` (`code:read`)
+- `POST /v1/git/{tenant}/{app}/{repo}.git/git-receive-pack` (`code:write`). Blocks force-push and branch deletion for runtime agent tokens.
+
+### Code REST API (`/v1/apps/{app}/repos/...`)
+
+- `GET /v1/apps/{app}/repos` (`code:read`): list repos with `default_branch`, `head_sha`, `is_empty`, and `clone_path`.
+- `GET /v1/apps/{app}/repos/{repo}/refs` (`code:read`): list branches and tags.
+- `GET /v1/apps/{app}/repos/{repo}/tree?ref=&path=` (`code:read`): list directory entries.
+- `GET /v1/apps/{app}/repos/{repo}/blob?ref=&path=` (`code:read`): read UTF-8 file text (up to 2 MiB) or binary metadata.
+- `GET /v1/apps/{app}/repos/{repo}/commits?ref=&limit=&cursor=` (`code:read`): list commit history.
+- `GET /v1/apps/{app}/repos/{repo}/diff?commit=` or `?base=&head=` (`code:read`): return changed files and unified diff.
+- `POST /v1/apps/{app}/repos/{repo}/branches` (`code:write`): create a branch `{name, from_ref}`.
+- `PUT /v1/apps/{app}/repos/{repo}/file` (`code:write`): commit one file `{branch, path, content, message, expected_head_sha}` atomically. Returns `409 Conflict` when branch HEAD changed.
+- `POST /v1/apps/{app}/repos/{repo}/merge` (`code:write`): merge `{source_branch, target_branch, message?, expected_target_sha?, delete_source?}` in memory. Returns `409` with `conflicts` paths on conflict, and `403` if an agent token sets `delete_source: true`.

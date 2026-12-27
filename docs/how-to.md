@@ -11,6 +11,7 @@ This guide gives step-by-step instructions for deploying Brevity, connecting mac
 - [Control a Running Browser Over CDP](#control-a-running-browser-over-cdp)
 - [Expose Local Services and Desktop VNC](#expose-local-services-and-desktop-vnc)
 - [Create and Evolve an App with Manifests](#create-and-evolve-an-app-with-manifests)
+- [Host App Code Repositories with Git](#host-app-code-repositories-with-git)
 - [Recover From Agent Mistakes](#recover-from-agent-mistakes)
 - [Manage Users, Personal CLI Tokens, and Agent Scopes](#manage-users-personal-cli-tokens-and-agent-scopes)
 
@@ -114,6 +115,7 @@ services:
       BREVITY_BACKUP_S3_PATH: /brevity/pgbackrest
       BREVITY_BACKUP_S3_URI_STYLE: path
       BREVITY_FS_ROOT: /var/lib/brevity/fs
+      BREVITY_GIT_ROOT: /var/lib/brevity/git
       BREVITY_RECOVERY_DIR: /var/lib/brevity/recovery
       BREVITY_PGBACKREST_STANZA: brevity
       BREVITY_PGBACKREST_BIN: pgbackrest
@@ -124,6 +126,7 @@ services:
       RUST_LOG: brevityd=info,tower_http=info
     volumes:
       - brevity_fs:/var/lib/brevity/fs
+      - brevity_git:/var/lib/brevity/git
       - brevity_recovery:/var/lib/brevity/recovery
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz | grep -q '\"fs\":\"ok\"'"]
@@ -147,6 +150,7 @@ volumes:
   caddy_config:
   brevity_pgdata:
   brevity_fs:
+  brevity_git:
   brevity_recovery:
 ```
 
@@ -660,6 +664,42 @@ brevity status crm
 To evolve the schema later, append a new `[[migrations]]` block with a new `id` (for example `0002_add_stage`). Never edit an already-applied migration, because `brevityd` verifies migration checksums and rejects drift.
 
 Open `https://ui.bv.example.com` to manage all tenant apps. Browse `Files` in Monaco, inspect `Blobs`, and view `Database` tables in Grid, List, Kanban, Gallery, Calendar, Form, SQL, and ERD modes.
+
+## Host App Code Repositories with Git
+
+Declare bare Git repositories inside any `.brevity` manifest (see [example/agents.brevity](../example/agents.brevity)):
+
+```toml
+version = 1
+
+[app]
+name = "agents"
+
+[[repos]]
+name = "assistant"
+default_branch = "main"
+```
+
+Apply the manifest, clone locally, and push changes with standard Git:
+
+```bash
+brevity apply example/agents.brevity
+brevity repo clone agents assistant
+cd assistant
+echo "# Assistant" > README.md
+git add README.md
+git commit -m "initial commit"
+git push -u origin main
+```
+
+To sync with GitHub or another external Git server, add a second local remote:
+
+```bash
+git remote add github git@github.com:you/assistant.git
+git push github main
+```
+
+Grant agents `code:read` or `code:write` in their capability token. Brevity blocks force-push and branch deletion for agent tokens so agents cannot overwrite commit history.
 
 ## Recover From Agent Mistakes
 

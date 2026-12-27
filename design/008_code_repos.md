@@ -339,7 +339,7 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 
 ---
 
-### Phase 4 — Web UI `Code` Surface, Docker, Template, and Docs · deps: P3 · —
+### Phase 4 — Web UI `Code` Surface, Docker, Template, and Docs · deps: P3 · ✅ DONE
 
 **Deliverables:**
 - Add TypeScript API clients and types in `web/src/features/code/api.ts` and extend `TenantCatalogApp` in [web/src/lib/api.ts](file:///home/malay/Code/brevity/web/src/lib/api.ts).
@@ -357,11 +357,11 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 - `python3 /home/malay/.agents/skills/asd-ste100/scripts/ste-lint.py` reports 0 hard violations on updated docs.
 
 **Checklist:**
-- [ ] `web/src/features/code/` implemented and wired into `App.tsx`, `AppShell.tsx`, and `OverviewPage.tsx`
-- [ ] `web/` typecheck and production build pass
-- [ ] `deploy/brevityd/Dockerfile`, `docker-compose.yml`, and `example/agents.brevity` updated
-- [ ] `docs/` updated and STE-linted
-- [ ] Desktop and mobile live browser E2E verification completed
+- [x] `web/src/features/code/` implemented and wired into `App.tsx`, `AppShell.tsx`, and `OverviewPage.tsx`
+- [x] `web/` typecheck and production build pass
+- [x] `deploy/brevityd/Dockerfile`, `docker-compose.yml`, and `example/agents.brevity` updated
+- [x] `docs/` updated and STE-linted
+- [x] Desktop and mobile live browser E2E verification completed
 
 ---
 

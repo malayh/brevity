@@ -193,6 +193,12 @@ export interface AppDirView {
   created_at: string;
 }
 
+export interface AppRepoView {
+  name: string;
+  default_branch: string;
+  created_at: string;
+}
+
 export interface MigrationRecordView {
   id: string;
   ordinal: number;
@@ -205,6 +211,7 @@ export interface AppDetailView {
   app: AppSummaryView;
   buckets: AppBucketView[];
   dirs: AppDirView[];
+  repos?: AppRepoView[];
   migrations: MigrationRecordView[];
 }
 
@@ -255,6 +262,7 @@ export interface TenantCatalogApp {
   app: AppSummaryView;
   buckets: AppBucketView[];
   dirs: AppDirView[];
+  repos: AppRepoView[];
   migrations: MigrationRecordView[];
   tables: TableSchema[];
 }

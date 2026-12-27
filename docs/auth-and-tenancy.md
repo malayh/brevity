@@ -16,6 +16,7 @@ Every tenant receives an immutable 12-character lowercase base32 `tenant_uid` (`
 | Backing S3 prefix | `tenants/<tenant_uid>/apps/<app_slug>/buckets/<bucket_name>/<key>` |
 | S3 gateway virtual bucket | `<app_slug.replace('_', '-')>--<bucket_name>` |
 | Host POSIX directory | `<BREVITY_FS_ROOT>/<tenant_uid>/<app_slug>/...` |
+| Bare Git repository | `<BREVITY_GIT_ROOT>/<tenant_uid>/<app_slug>/<repo_name>.git` |
 
 All Postgres identifiers stay under the 63-byte Postgres limit. Virtual S3 bucket names stay under 63 bytes and map bijectively on `--`.
 
@@ -36,6 +37,8 @@ All Postgres identifiers stay under the 63-byte Postgres limit. Virtual S3 bucke
 | `blob:write` | Upload, delete, multipart upload, and `PUT`-presign objects in permitted apps' buckets. |
 | `fs:read` | Read, stat, readdir, and readlink under permitted apps' directories. |
 | `fs:write` | Write, create, mkdir, unlink, rmdir, rename, symlink, and setattr under permitted apps' directories. |
+| `code:read` | Clone, fetch, browse refs, trees, blobs, commits, and diffs for permitted apps' Git repositories. |
+| `code:write` | Push commits, create branches, commit single files, and merge branches in permitted apps' Git repositories. Implies `code:read`. Blocks force-push and branch deletion for agent tokens. |
 | `direct:pg` | Direct TLS Postgres wire proxy access (`:5433`) using the `brv_...` token as password. Requires `db:read` or `db:write`. |
 | `direct:s3` | Generates `s3_access_key` (`brv_<16hex>`) and AES-256-GCM encrypted `s3_secret_key` for the S3 SigV4 gateway (`:9001`). |
 

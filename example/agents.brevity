@@ -1,0 +1,16 @@
+version = 1
+
+[app]
+name = "agents"
+description = "Shared workspace, artifacts, and behavior code repository for agents"
+
+[[buckets]]
+name = "artifacts"
+public_read = false
+
+[[dirs]]
+path = "shared"
+
+[[repos]]
+name = "assistant"
+default_branch = "main"

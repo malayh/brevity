@@ -6,6 +6,7 @@ import {
   ChevronsUpDown,
   Database,
   FolderTree,
+  GitBranch,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -131,6 +132,10 @@ export function AppShell({ children }: { children: ReactNode }) {
             <NavLink to={`/${tenant}/blobs`} className={navClass} onClick={() => setDrawerOpen(false)}>
               <Archive className="h-[15px] w-[15px] shrink-0" />
               <span className="truncate">Blobs</span>
+            </NavLink>
+            <NavLink to={`/${tenant}/code`} className={navClass} onClick={() => setDrawerOpen(false)}>
+              <GitBranch className="h-[15px] w-[15px] shrink-0" />
+              <span className="truncate">Code</span>
             </NavLink>
             <NavLink to={`/${tenant}/db`} className={navClass} onClick={() => setDrawerOpen(false)}>
               <Database className="h-[15px] w-[15px] shrink-0" />
