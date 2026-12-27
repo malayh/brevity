@@ -40,6 +40,9 @@ async fn spawn_test_server() -> (String, AppState, PathBuf) {
             .unwrap_or_else(|_| "brevitysecret".to_owned()),
         s3_region: "us-east-1".to_owned(),
         fs_root: base_dir.join("fs"),
+        git_root: base_dir.join("git"),
+        git_bin: "git".to_owned(),
+        git_max_push_bytes: 134_217_728,
         recovery_dir: base_dir.join("recovery"),
         pgbackrest_stanza: std::env::var("BREVITY_PGBACKREST_STANZA")
             .unwrap_or_else(|_| "brevity".to_owned()),

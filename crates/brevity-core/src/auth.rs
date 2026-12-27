@@ -26,6 +26,8 @@ pub enum Capability {
     MachineScreenControl,
     MachineClipboard,
     MachineLease,
+    CodeRead,
+    CodeWrite,
 }
 
 impl Capability {
@@ -49,6 +51,8 @@ impl Capability {
             Self::MachineScreenControl => "machine:screen:control",
             Self::MachineClipboard => "machine:clipboard",
             Self::MachineLease => "machine:lease",
+            Self::CodeRead => "code:read",
+            Self::CodeWrite => "code:write",
         }
     }
 
@@ -71,6 +75,7 @@ impl Capability {
                     | (Self::MachineScreenRead, Self::MachineRead)
                     | (Self::MachineClipboard, Self::MachineRead)
                     | (Self::MachineLease, Self::MachineRead)
+                    | (Self::CodeWrite, Self::CodeRead)
             )
     }
 }
@@ -104,6 +109,8 @@ impl FromStr for Capability {
             "machine:screen:control" => Ok(Self::MachineScreenControl),
             "machine:clipboard" => Ok(Self::MachineClipboard),
             "machine:lease" => Ok(Self::MachineLease),
+            "code:read" => Ok(Self::CodeRead),
+            "code:write" => Ok(Self::CodeWrite),
             _ => Err(BrevityError::Validation(format!(
                 "unknown capability '{s}'"
             ))),
@@ -264,6 +271,16 @@ mod tests {
     fn capability_implication_and_serde() {
         assert!(has_capability(&[Capability::DbWrite], Capability::DbRead));
         assert!(!has_capability(&[Capability::DbRead], Capability::DbWrite));
+        assert!(has_capability(&[Capability::CodeWrite], Capability::CodeRead));
+        assert!(!has_capability(&[Capability::CodeRead], Capability::CodeWrite));
+        assert_eq!(
+            serde_json::to_string(&Capability::CodeWrite).unwrap(),
+            "\"code:write\""
+        );
+        assert_eq!(
+            "code:read".parse::<Capability>().unwrap(),
+            Capability::CodeRead
+        );
         assert!(!has_capability(
             &[Capability::DbWrite],
             Capability::DbMigrate

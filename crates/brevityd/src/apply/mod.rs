@@ -35,6 +35,7 @@ pub struct ApplyResponse {
     pub skipped_migrations: Vec<String>,
     pub buckets: Vec<String>,
     pub dirs: Vec<String>,
+    pub repos: Vec<String>,
     pub warnings: Vec<String>,
 }
 
@@ -63,6 +64,13 @@ pub struct AppDirView {
 }
 
 #[derive(Debug, Serialize)]
+pub struct AppRepoView {
+    pub name: String,
+    pub default_branch: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
 pub struct MigrationRecordView {
     pub id: String,
     pub ordinal: i32,
@@ -76,6 +84,7 @@ pub struct AppDetailView {
     pub app: AppSummaryView,
     pub buckets: Vec<AppBucketView>,
     pub dirs: Vec<AppDirView>,
+    pub repos: Vec<AppRepoView>,
     pub migrations: Vec<MigrationRecordView>,
 }
 
@@ -231,12 +240,29 @@ pub async fn get_app(
         })
         .collect();
 
+    let repo_rows = sqlx::query(
+        "SELECT name, default_branch, created_at FROM app_repos WHERE app_id = $1 ORDER BY name ASC",
+    )
+    .bind(app.id)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list app repos failed: {e}")))?;
+    let repos = repo_rows
+        .into_iter()
+        .map(|r| AppRepoView {
+            name: r.get("name"),
+            default_branch: r.get("default_branch"),
+            created_at: r.get("created_at"),
+        })
+        .collect();
+
     let migrations = fetch_app_migrations(&state, &tenant, &app_slug).await?;
 
     Ok(Json(AppDetailView {
         app,
         buckets,
         dirs,
+        repos,
         migrations,
     }))
 }
@@ -451,9 +477,25 @@ async fn run_apply_locked(
         .map_err(|e| BrevityError::Internal(format!("failed to upsert app dir: {e}")))?;
     }
 
+    for repo in &manifest.repos {
+        sqlx::query(
+            "INSERT INTO app_repos (id, app_id, name, default_branch) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (app_id, name) DO NOTHING",
+        )
+        .bind(Uuid::new_v4())
+        .bind(app_id)
+        .bind(repo.name.as_str())
+        .bind(&repo.default_branch)
+        .execute(&state.control_pool)
+        .await
+        .map_err(|e| BrevityError::Internal(format!("failed to upsert app repo: {e}")))?;
+    }
+
     let declared_buckets: HashSet<&str> =
         manifest.buckets.iter().map(|b| b.name.as_str()).collect();
     let declared_dirs: HashSet<&str> = manifest.dirs.iter().map(|d| d.path.as_str()).collect();
+    let declared_repos: HashSet<&str> = manifest.repos.iter().map(|r| r.name.as_str()).collect();
 
     let all_buckets: Vec<String> =
         sqlx::query_scalar("SELECT name FROM app_buckets WHERE app_id = $1 ORDER BY name ASC")
@@ -467,6 +509,12 @@ async fn run_apply_locked(
             .fetch_all(&state.control_pool)
             .await
             .map_err(|e| BrevityError::Internal(format!("failed to fetch app dirs: {e}")))?;
+    let all_repos: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM app_repos WHERE app_id = $1 ORDER BY name ASC")
+            .bind(app_id)
+            .fetch_all(&state.control_pool)
+            .await
+            .map_err(|e| BrevityError::Internal(format!("failed to fetch app repos: {e}")))?;
 
     let mut warnings = Vec::new();
     for b in &all_buckets {
@@ -479,6 +527,11 @@ async fn run_apply_locked(
             warnings.push(format!("orphaned_dir: {d}"));
         }
     }
+    for r in &all_repos {
+        if !declared_repos.contains(r.as_str()) {
+            warnings.push(format!("orphaned_repo: {r}"));
+        }
+    }
 
     state
         .provisioner
@@ -488,6 +541,10 @@ async fn run_apply_locked(
         .provisioner
         .provision_dirs(tenant_uid, app_slug, &manifest.dirs)
         .await?;
+    state
+        .provisioner
+        .provision_repos(tenant_uid, app_slug, &manifest.repos)
+        .await?;
 
     Ok(ApplyResponse {
         app: app_slug.as_str().to_owned(),
@@ -496,6 +553,7 @@ async fn run_apply_locked(
         skipped_migrations,
         buckets: all_buckets,
         dirs: all_dirs,
+        repos: all_repos,
         warnings,
     })
 }

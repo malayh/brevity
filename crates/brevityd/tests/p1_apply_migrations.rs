@@ -40,6 +40,9 @@ async fn spawn_test_server() -> (String, AppState, PathBuf) {
             .unwrap_or_else(|_| "brevitysecret".to_owned()),
         s3_region: "us-east-1".to_owned(),
         fs_root: base_dir.join("fs"),
+        git_root: base_dir.join("git"),
+        git_bin: "git".to_owned(),
+        git_max_push_bytes: 134_217_728,
         recovery_dir: base_dir.join("recovery"),
         pgbackrest_stanza: "brevity".to_owned(),
         pgbackrest_bin: "pgbackrest".to_owned(),
@@ -171,6 +174,13 @@ path = "imports"
 [[dirs]]
 path = "reports/monthly"
 
+[[repos]]
+name = "crm-scripts"
+
+[[repos]]
+name = "legacy_tools"
+default_branch = "trunk"
+
 [[migrations]]
 id = "0001_init_contacts"
 up = """
@@ -231,7 +241,34 @@ up = "CREATE INDEX CONCURRENTLY IF NOT EXISTS contacts_full_name_idx ON contacts
     assert_eq!(apply1["skipped_migrations"], json!([]));
     assert_eq!(apply1["buckets"], json!(["attachments", "exports"]));
     assert_eq!(apply1["dirs"], json!(["imports", "reports/monthly"]));
+    assert_eq!(apply1["repos"], json!(["crm-scripts", "legacy_tools"]));
     assert_eq!(apply1["warnings"], json!([]));
+
+    let health_resp = http.get(format!("{base_url}/healthz")).send().await.unwrap();
+    assert_eq!(health_resp.status(), StatusCode::OK);
+    let health_body: Value = health_resp.json().await.unwrap();
+    assert_eq!(health_body["git"], "ok");
+
+    let scripts_repo_head = base_dir
+        .join("git")
+        .join(&tenant_uid)
+        .join("crm")
+        .join("crm-scripts.git")
+        .join("HEAD");
+    assert_eq!(
+        std::fs::read_to_string(&scripts_repo_head).unwrap().trim(),
+        "ref: refs/heads/main"
+    );
+    let legacy_repo_head = base_dir
+        .join("git")
+        .join(&tenant_uid)
+        .join("crm")
+        .join("legacy_tools.git")
+        .join("HEAD");
+    assert_eq!(
+        std::fs::read_to_string(&legacy_repo_head).unwrap().trim(),
+        "ref: refs/heads/trunk"
+    );
 
     let apply_repeat_resp = http
         .post(format!("{base_url}/v1/apps/apply"))
@@ -285,6 +322,9 @@ up = "CREATE INDEX CONCURRENTLY IF NOT EXISTS contacts_full_name_idx ON contacts
     manifest_v2.buckets.retain(|b| b.name.as_str() != "exports");
     manifest_v2.dirs.retain(|d| d.path != "imports");
     manifest_v2
+        .repos
+        .retain(|r| r.name.as_str() != "legacy_tools");
+    manifest_v2
         .migrations
         .push(brevity_core::manifest::ResolvedMigration {
             id: "0003_add_deals".to_owned(),
@@ -305,8 +345,13 @@ up = "CREATE INDEX CONCURRENTLY IF NOT EXISTS contacts_full_name_idx ON contacts
     assert_eq!(apply2["applied_migrations"], json!(["0003_add_deals"]));
     assert_eq!(
         apply2["warnings"],
-        json!(["orphaned_bucket: exports", "orphaned_dir: imports"])
+        json!([
+            "orphaned_bucket: exports",
+            "orphaned_dir: imports",
+            "orphaned_repo: legacy_tools"
+        ])
     );
+    assert!(legacy_repo_head.is_file());
 
     let mut rw_conn = connect_as_role(
         &state,
@@ -398,6 +443,18 @@ up = "CREATE INDEX CONCURRENTLY IF NOT EXISTS contacts_full_name_idx ON contacts
         .await
         .unwrap();
     assert_eq!(app_detail["migrations"].as_array().unwrap().len(), 4);
+    assert_eq!(app_detail["repos"].as_array().unwrap().len(), 2);
+
+    let catalog_resp: Value = http
+        .get(format!("{base_url}/v1/tenants/{tenant_slug}/catalog"))
+        .bearer_auth(TEST_ROOT_KEY)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(catalog_resp["apps"][0]["repos"].as_array().unwrap().len(), 2);
 
     let migs_list: Vec<Value> = http
         .get(format!("{base_url}/v1/apps/crm/migrations"))

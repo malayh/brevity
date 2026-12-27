@@ -1,5 +1,6 @@
 pub mod apply;
 pub mod blob;
+pub mod code;
 pub mod config;
 pub mod control;
 pub mod db;

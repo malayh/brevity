@@ -112,7 +112,10 @@ async fn spawn_server() -> (String, String, AppState, PathBuf) {
         s3_secret_key: std::env::var("BREVITY_S3_SECRET_KEY")
             .unwrap_or_else(|_| "brevitysecret".into()),
         s3_region: "us-east-1".into(),
-        fs_root,
+        fs_root: fs_root.clone(),
+        git_root: fs_root.parent().unwrap().join("git"),
+        git_bin: "git".into(),
+        git_max_push_bytes: 134_217_728,
         recovery_dir,
         pgbackrest_stanza: "brevity".into(),
         pgbackrest_bin: "pgbackrest".into(),

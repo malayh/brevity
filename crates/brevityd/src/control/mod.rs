@@ -33,6 +33,7 @@ use brevity_core::provisioner::ResourceProvisioner;
 use crate::apply;
 use crate::blob;
 use crate::blob::store::{BackingResourceProvisioner, BlobStore};
+use crate::code;
 use crate::config::Config;
 use crate::control::audit::AuditBatcher;
 use crate::control::auth::CachedToken;
@@ -105,6 +106,8 @@ impl AppState {
         let provisioner: Arc<dyn ResourceProvisioner> = Arc::new(BackingResourceProvisioner::new(
             blob_store.clone(),
             config.fs_root.clone(),
+            config.git_root.clone(),
+            config.git_bin.clone(),
         ));
         let role_pools = RolePoolCache::new();
         let catalog_cache = CatalogCache::new();
@@ -161,6 +164,7 @@ pub struct HealthResponse {
     pub db: String,
     pub s3: String,
     pub fs: String,
+    pub git: String,
 }
 
 pub fn build_router(state: AppState) -> Router {
@@ -419,7 +423,16 @@ async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<HealthRespo
         Err(e) => format!("error: {e}"),
     };
 
-    let all_ok = db_status == "ok" && s3_status == "ok" && fs_status == "ok";
+    let git_status = match check_fs_writable(&state.config.git_root) {
+        Ok(()) => match code::git::check_git_version(&state.config.git_bin).await {
+            Ok(()) => "ok".to_owned(),
+            Err(e) => format!("error: {e}"),
+        },
+        Err(e) => format!("error: {e}"),
+    };
+
+    let all_ok =
+        db_status == "ok" && s3_status == "ok" && fs_status == "ok" && git_status == "ok";
     let status = if all_ok {
         StatusCode::OK
     } else {
@@ -432,6 +445,7 @@ async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<HealthRespo
             db: db_status,
             s3: s3_status,
             fs: fs_status,
+            git: git_status,
         }),
     )
 }

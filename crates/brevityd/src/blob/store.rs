@@ -8,10 +8,11 @@ use serde::Serialize;
 
 use brevity_core::error::BrevityError;
 use brevity_core::ids::{AppSlug, BucketName, TenantUid};
-use brevity_core::manifest::{BucketSpec, DirSpec};
+use brevity_core::manifest::{BucketSpec, DirSpec, RepoSpec};
 use brevity_core::provisioner::{BoxFuture, ResourceProvisioner};
 
 use crate::blob::sigv4::{canonical_query_string, sign_request, uri_encode_path};
+use crate::code::git::provision_app_repos;
 use crate::config::Config;
 use crate::fs::jail::provision_app_dirs;
 
@@ -284,13 +285,22 @@ fn parse_list_v2_xml(xml: &str, base_prefix: &str) -> Result<ListResult, Brevity
 pub struct BackingResourceProvisioner {
     blob_store: BlobStore,
     fs_root: PathBuf,
+    git_root: PathBuf,
+    git_bin: String,
 }
 
 impl BackingResourceProvisioner {
-    pub fn new(blob_store: BlobStore, fs_root: PathBuf) -> Self {
+    pub fn new(
+        blob_store: BlobStore,
+        fs_root: PathBuf,
+        git_root: PathBuf,
+        git_bin: String,
+    ) -> Self {
         Self {
             blob_store,
             fs_root,
+            git_root,
+            git_bin,
         }
     }
 }
@@ -317,5 +327,16 @@ impl ResourceProvisioner for BackingResourceProvisioner {
         dirs: &'a [DirSpec],
     ) -> BoxFuture<'a, Result<(), BrevityError>> {
         Box::pin(async move { provision_app_dirs(&self.fs_root, tenant_uid, app, dirs) })
+    }
+
+    fn provision_repos<'a>(
+        &'a self,
+        tenant_uid: &'a TenantUid,
+        app: &'a AppSlug,
+        repos: &'a [RepoSpec],
+    ) -> BoxFuture<'a, Result<(), BrevityError>> {
+        Box::pin(async move {
+            provision_app_repos(&self.git_root, &self.git_bin, tenant_uid, app, repos).await
+        })
     }
 }

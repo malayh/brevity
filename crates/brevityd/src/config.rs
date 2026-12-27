@@ -6,6 +6,8 @@ use brevity_core::error::BrevityError;
 
 use crate::control::crypto::MasterKey;
 
+pub const DEFAULT_GIT_MAX_PUSH_BYTES: u64 = 134_217_728;
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind_addr: String,
@@ -22,6 +24,9 @@ pub struct Config {
     pub s3_secret_key: String,
     pub s3_region: String,
     pub fs_root: PathBuf,
+    pub git_root: PathBuf,
+    pub git_bin: String,
+    pub git_max_push_bytes: u64,
     pub recovery_dir: PathBuf,
     pub pgbackrest_stanza: String,
     pub pgbackrest_bin: String,
@@ -63,6 +68,15 @@ impl Config {
             fs_root: PathBuf::from(
                 env::var("BREVITY_FS_ROOT").unwrap_or_else(|_| "./.local/fs".to_owned()),
             ),
+            git_root: PathBuf::from(
+                env::var("BREVITY_GIT_ROOT").unwrap_or_else(|_| "./.local/git".to_owned()),
+            ),
+            git_bin: env::var("BREVITY_GIT_BIN").unwrap_or_else(|_| "git".to_owned()),
+            git_max_push_bytes: env::var("BREVITY_GIT_MAX_PUSH_BYTES")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .filter(|&v| v > 0)
+                .unwrap_or(DEFAULT_GIT_MAX_PUSH_BYTES),
             recovery_dir: PathBuf::from(
                 env::var("BREVITY_RECOVERY_DIR").unwrap_or_else(|_| "./.local/recovery".to_owned()),
             ),
@@ -85,6 +99,7 @@ impl Config {
 
     pub fn ensure_local_dirs(&self) -> Result<(), BrevityError> {
         ensure_dir_0700(&self.fs_root)?;
+        ensure_dir_0700(&self.git_root)?;
         ensure_dir_0700(&self.recovery_dir)?;
         Ok(())
     }

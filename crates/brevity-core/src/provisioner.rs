@@ -3,7 +3,7 @@ use std::pin::Pin;
 
 use crate::error::BrevityError;
 use crate::ids::{AppSlug, TenantUid};
-use crate::manifest::{BucketSpec, DirSpec};
+use crate::manifest::{BucketSpec, DirSpec, RepoSpec};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -20,6 +20,13 @@ pub trait ResourceProvisioner: Send + Sync {
         tenant_uid: &'a TenantUid,
         app: &'a AppSlug,
         dirs: &'a [DirSpec],
+    ) -> BoxFuture<'a, Result<(), BrevityError>>;
+
+    fn provision_repos<'a>(
+        &'a self,
+        tenant_uid: &'a TenantUid,
+        app: &'a AppSlug,
+        repos: &'a [RepoSpec],
     ) -> BoxFuture<'a, Result<(), BrevityError>>;
 }
 
@@ -41,6 +48,15 @@ impl ResourceProvisioner for NoopResourceProvisioner {
         _tenant_uid: &'a TenantUid,
         _app: &'a AppSlug,
         _dirs: &'a [DirSpec],
+    ) -> BoxFuture<'a, Result<(), BrevityError>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn provision_repos<'a>(
+        &'a self,
+        _tenant_uid: &'a TenantUid,
+        _app: &'a AppSlug,
+        _repos: &'a [RepoSpec],
     ) -> BoxFuture<'a, Result<(), BrevityError>> {
         Box::pin(async { Ok(()) })
     }

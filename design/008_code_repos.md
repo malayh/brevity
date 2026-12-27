@@ -255,7 +255,7 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 
 ## Implementation Phases
 
-### Phase 1 — Core Types, Manifest, Migration, and Bare Repo Provisioning · deps: none · —
+### Phase 1 — Core Types, Manifest, Migration, and Bare Repo Provisioning · deps: none · ✅ DONE
 
 **Deliverables:**
 - Add `RepoName` and branch/path/ref validators in [ids.rs](file:///home/malay/Code/brevity/crates/brevity-core/src/ids.rs) and [manifest.rs](file:///home/malay/Code/brevity/crates/brevity-core/src/manifest.rs).
@@ -271,11 +271,11 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 - `cargo test -p brevityd --test p1_apply_migrations` proves `brevity apply` creates bare repos at `<git_root>/<tid>/<app>/<repo>.git` and records `app_repos` rows. It also proves omitting a repo from `.brevity` emits `orphaned_repo: <name>` without deleting disk files, and `/healthz` returns `"git": "ok"`.
 
 **Checklist:**
-- [ ] `RepoName`, `Capability::CodeRead`/`CodeWrite`, `PayloadTooLarge`, and `RepoSpec` added in `brevity-core`
-- [ ] `0005_code_repos.sql` migration added and applied cleanly on fresh and existing DBs
-- [ ] `Config` git settings and `crates/brevityd/src/code/git.rs` safe command runner added
-- [ ] `brevity apply`, `GET /v1/apps/{app}`, `GET /v1/tenants/{tenant}/catalog`, and `/healthz` updated
-- [ ] Unit and integration tests pass
+- [x] `RepoName`, `Capability::CodeRead`/`CodeWrite`, `PayloadTooLarge`, and `RepoSpec` added in `brevity-core`
+- [x] `0005_code_repos.sql` migration added and applied cleanly on fresh and existing DBs
+- [x] `Config` git settings and `crates/brevityd/src/code/git.rs` safe command runner added
+- [x] `brevity apply`, `GET /v1/apps/{app}`, `GET /v1/tenants/{tenant}/catalog`, and `/healthz` updated
+- [x] Unit and integration tests pass
 
 ---
 

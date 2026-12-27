@@ -15,7 +15,7 @@ use brevity_core::auth::{has_capability, AppScope, Capability};
 use brevity_core::error::BrevityError;
 use brevity_core::ids::{AppSlug, TenantUid};
 
-use crate::apply::{AppBucketView, AppDirView, AppSummaryView, MigrationRecordView};
+use crate::apply::{AppBucketView, AppDirView, AppRepoView, AppSummaryView, MigrationRecordView};
 use crate::control::auth::Principal;
 use crate::control::tenants::{check_tenant_access, resolve_tenant, TenantAccess, TenantView};
 use crate::control::{ApiError, AppState};
@@ -120,6 +120,7 @@ pub struct TenantCatalogApp {
     pub app: AppSummaryView,
     pub buckets: Vec<AppBucketView>,
     pub dirs: Vec<AppDirView>,
+    pub repos: Vec<AppRepoView>,
     pub migrations: Vec<MigrationRecordView>,
     pub tables: Vec<TableSchema>,
 }
@@ -219,6 +220,25 @@ pub async fn tenant_catalog(
         });
     }
 
+    let repo_rows = sqlx::query(
+        "SELECT app_id, name, default_branch, created_at \
+         FROM app_repos WHERE app_id = ANY($1) ORDER BY name ASC",
+    )
+    .bind(&app_ids)
+    .fetch_all(&state.control_pool)
+    .await
+    .map_err(|e| BrevityError::Internal(format!("list app repos failed: {e}")))?;
+
+    let mut repos_by_app: HashMap<Uuid, Vec<AppRepoView>> = HashMap::new();
+    for r in repo_rows {
+        let app_id: Uuid = r.get("app_id");
+        repos_by_app.entry(app_id).or_default().push(AppRepoView {
+            name: r.get("name"),
+            default_branch: r.get("default_branch"),
+            created_at: r.get("created_at"),
+        });
+    }
+
     let mut admin_opts = PgConnectOptions::from_str(&state.config.pg_admin_url)
         .map_err(|e| BrevityError::Internal(format!("invalid pg admin url: {e}")))?;
     admin_opts = admin_opts.database(&tenant.pg_db_name);
@@ -287,10 +307,12 @@ pub async fn tenant_catalog(
 
         let buckets = buckets_by_app.remove(&app.id).unwrap_or_default();
         let dirs = dirs_by_app.remove(&app.id).unwrap_or_default();
+        let repos = repos_by_app.remove(&app.id).unwrap_or_default();
         out_apps.push(TenantCatalogApp {
             app,
             buckets,
             dirs,
+            repos,
             migrations,
             tables,
         });

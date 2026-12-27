@@ -6,12 +6,16 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::BrevityError;
-use crate::ids::{AppSlug, BucketName};
+use crate::ids::{validate_branch_name, AppSlug, BucketName, RepoName};
 
 const MAX_DIR_DEPTH: usize = 16;
 
 fn default_true() -> bool {
     true
+}
+
+fn default_branch_main() -> String {
+    "main".to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,6 +42,14 @@ pub struct DirSpec {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct RepoSpec {
+    pub name: RepoName,
+    #[serde(default = "default_branch_main")]
+    pub default_branch: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct MigrationSpec {
     pub id: String,
     #[serde(default)]
@@ -59,6 +71,8 @@ pub struct Manifest {
     pub buckets: Vec<BucketSpec>,
     #[serde(default)]
     pub dirs: Vec<DirSpec>,
+    #[serde(default)]
+    pub repos: Vec<RepoSpec>,
     #[serde(default)]
     pub migrations: Vec<MigrationSpec>,
 }
@@ -89,6 +103,8 @@ pub struct ResolvedManifest {
     pub buckets: Vec<BucketSpec>,
     #[serde(default)]
     pub dirs: Vec<DirSpec>,
+    #[serde(default)]
+    pub repos: Vec<RepoSpec>,
     #[serde(default)]
     pub migrations: Vec<ResolvedMigration>,
 }
@@ -164,6 +180,7 @@ impl Manifest {
             app: self.app,
             buckets: self.buckets,
             dirs: self.dirs,
+            repos: self.repos,
             migrations: resolved_migrations,
         };
         resolved.validate()?;
@@ -197,6 +214,17 @@ impl ResolvedManifest {
                 return Err(BrevityError::Validation(format!(
                     "duplicate dir '{}' in manifest",
                     dir.path
+                )));
+            }
+        }
+
+        let mut seen_repos = HashSet::new();
+        for repo in &self.repos {
+            validate_branch_name(&repo.default_branch)?;
+            if !seen_repos.insert(repo.name.as_str()) {
+                return Err(BrevityError::Validation(format!(
+                    "duplicate repo '{}' in manifest",
+                    repo.name
                 )));
             }
         }
@@ -324,6 +352,13 @@ path = "imports"
 [[dirs]]
 path = "reports/monthly"
 
+[[repos]]
+name = "app_scripts"
+
+[[repos]]
+name = "web-ui"
+default_branch = "trunk"
+
 [[migrations]]
 id = "0001_init"
 up = "  CREATE TABLE contacts (id UUID PRIMARY KEY);  "
@@ -341,6 +376,10 @@ up = "CREATE INDEX CONCURRENTLY idx_contacts_id ON contacts (id);"
         assert_eq!(resolved.app.name.as_str(), "crm");
         assert_eq!(resolved.buckets.len(), 2);
         assert_eq!(resolved.dirs.len(), 2);
+        assert_eq!(resolved.repos.len(), 2);
+        assert_eq!(resolved.repos[0].name.as_str(), "app_scripts");
+        assert_eq!(resolved.repos[0].default_branch, "main");
+        assert_eq!(resolved.repos[1].default_branch, "trunk");
         assert_eq!(resolved.migrations.len(), 2);
         assert!(resolved.migrations[0].transactional);
         assert!(!resolved.migrations[1].transactional);
@@ -400,6 +439,33 @@ name = "files"
 name = "files"
 "#;
         assert!(Manifest::parse_str(dup_bucket)
+            .unwrap()
+            .into_resolved()
+            .is_err());
+
+        let dup_repo = r#"
+version = 1
+[app]
+name = "crm"
+[[repos]]
+name = "code"
+[[repos]]
+name = "code"
+"#;
+        assert!(Manifest::parse_str(dup_repo)
+            .unwrap()
+            .into_resolved()
+            .is_err());
+
+        let bad_branch = r#"
+version = 1
+[app]
+name = "crm"
+[[repos]]
+name = "code"
+default_branch = "../bad"
+"#;
+        assert!(Manifest::parse_str(bad_branch)
             .unwrap()
             .into_resolved()
             .is_err());

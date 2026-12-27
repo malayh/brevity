@@ -468,6 +468,146 @@ impl<'de> Deserialize<'de> for MachineTag {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RepoName(String);
+
+impl RepoName {
+    pub fn parse(raw: &str) -> Result<Self, BrevityError> {
+        let bytes = raw.as_bytes();
+        if !(2..=32).contains(&bytes.len()) {
+            return Err(BrevityError::Validation(format!(
+                "invalid repo_name '{raw}': length must be 2..=32"
+            )));
+        }
+        if !bytes[0].is_ascii_lowercase()
+            || !matches!(bytes[bytes.len() - 1], b'a'..=b'z' | b'0'..=b'9')
+        {
+            return Err(BrevityError::Validation(format!(
+                "invalid repo_name '{raw}': must start with [a-z] and end with [a-z0-9]"
+            )));
+        }
+        if !bytes
+            .iter()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-'))
+            || raw.contains("--")
+            || raw.contains("__")
+        {
+            return Err(BrevityError::Validation(format!(
+                "invalid repo_name '{raw}': allowed chars [a-z0-9_-] with no '--' or '__'"
+            )));
+        }
+        Ok(Self(raw.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RepoName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl FromStr for RepoName {
+    type Err = BrevityError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+impl Serialize for RepoName {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for RepoName {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Self::parse(&s).map_err(serde::de::Error::custom)
+    }
+}
+
+pub fn validate_branch_name(raw: &str) -> Result<(), BrevityError> {
+    let bytes = raw.as_bytes();
+    if bytes.is_empty() || bytes.len() > 128 {
+        return Err(BrevityError::Validation(format!(
+            "invalid branch name '{raw}': length must be 1..=128"
+        )));
+    }
+    if bytes[0] == b'-'
+        || raw.starts_with('/')
+        || raw.ends_with('/')
+        || raw.ends_with('.')
+        || raw.ends_with(".lock")
+        || raw.contains("//")
+        || raw.contains("..")
+        || raw.contains("@{")
+    {
+        return Err(BrevityError::Validation(format!(
+            "invalid branch name '{raw}'"
+        )));
+    }
+    if !bytes.iter().all(|b| {
+        (0x21..=0x7e).contains(b)
+            && !matches!(b, b'~' | b'^' | b':' | b'?' | b'*' | b'[' | b'\\')
+    }) {
+        return Err(BrevityError::Validation(format!(
+            "invalid branch name '{raw}': contains forbidden characters"
+        )));
+    }
+    for seg in raw.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg.starts_with('.') || seg.ends_with(".lock") {
+            return Err(BrevityError::Validation(format!(
+                "invalid branch name '{raw}': invalid segment '{seg}'"
+            )));
+        }
+    }
+    Ok(())
+}
+
+pub fn validate_ref_name(raw: &str) -> Result<(), BrevityError> {
+    if raw == "HEAD" {
+        return Ok(());
+    }
+    if (4..=40).contains(&raw.len()) && raw.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        return Ok(());
+    }
+    validate_branch_name(raw).map_err(|_| BrevityError::Validation(format!("invalid ref '{raw}'")))
+}
+
+pub fn validate_repo_path(raw: &str) -> Result<(), BrevityError> {
+    if raw.is_empty()
+        || raw.starts_with('/')
+        || raw.ends_with('/')
+        || raw.contains('\0')
+        || raw.contains('\\')
+        || raw.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return Err(BrevityError::Validation(format!(
+            "invalid repo path '{raw}'"
+        )));
+    }
+    let mut depth = 0usize;
+    for seg in raw.split('/') {
+        if seg.is_empty() || seg == "." || seg == ".." || seg == ".git" {
+            return Err(BrevityError::Validation(format!(
+                "invalid repo path '{raw}': invalid segment '{seg}'"
+            )));
+        }
+        depth += 1;
+        if depth > 32 {
+            return Err(BrevityError::Validation(format!(
+                "invalid repo path '{raw}': exceeds max depth 32"
+            )));
+        }
+    }
+    Ok(())
+}
+
 pub fn parse_s3_virtual_bucket(raw: &str) -> Result<(AppSlug, BucketName), BrevityError> {
     let (app_part, bucket_part) = raw
         .split_once("--")
@@ -561,5 +701,39 @@ mod tests {
         assert!(MachineTag::parse("region:us-east.1").is_ok());
         assert!(MachineTag::parse("-bad").is_err());
         assert!(MachineTag::parse("UPPER").is_err());
+    }
+
+    #[test]
+    fn repo_identifiers_and_git_validators() {
+        assert!(RepoName::parse("assistant").is_ok());
+        assert!(RepoName::parse("crm-scripts_1").is_ok());
+        assert!(RepoName::parse("a").is_err());
+        assert!(RepoName::parse("1repo").is_err());
+        assert!(RepoName::parse("bad--repo").is_err());
+        assert!(RepoName::parse("bad__repo").is_err());
+        assert!(RepoName::parse("bad.git").is_err());
+        assert!(RepoName::parse("repo-").is_err());
+
+        assert!(validate_branch_name("main").is_ok());
+        assert!(validate_branch_name("agent/followup-1").is_ok());
+        assert!(validate_branch_name("-bad").is_err());
+        assert!(validate_branch_name("a..b").is_err());
+        assert!(validate_branch_name("a b").is_err());
+        assert!(validate_branch_name("foo.lock").is_err());
+        assert!(validate_branch_name("foo/bar/").is_err());
+        assert!(validate_branch_name("foo@{1}").is_err());
+        assert!(validate_branch_name("a~1").is_err());
+
+        assert!(validate_ref_name("HEAD").is_ok());
+        assert!(validate_ref_name("deadbeef01").is_ok());
+        assert!(validate_ref_name("agent/test").is_ok());
+        assert!(validate_ref_name("-n").is_err());
+
+        assert!(validate_repo_path("README.md").is_ok());
+        assert!(validate_repo_path("agents/followup/SOUL.md").is_ok());
+        assert!(validate_repo_path("/abs").is_err());
+        assert!(validate_repo_path("../escape").is_err());
+        assert!(validate_repo_path(".git/config").is_err());
+        assert!(validate_repo_path("a\\b").is_err());
     }
 }
