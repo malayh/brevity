@@ -262,6 +262,23 @@ pub fn build_router(state: AppState) -> Router {
         .route("/v1/apps/{app}/fs/rename", post(fs_http::rename_path))
         .route("/v1/apps/{app}/fs/mkdir/{*path}", post(fs_http::mkdir_path))
         .route("/v1/apps/{app}/repos", get(code::rest::list_repos))
+        .route("/v1/apps/{app}/repos/{repo}/refs", get(code::rest::list_refs))
+        .route("/v1/apps/{app}/repos/{repo}/tree", get(code::rest::get_tree))
+        .route("/v1/apps/{app}/repos/{repo}/blob", get(code::rest::get_blob))
+        .route(
+            "/v1/apps/{app}/repos/{repo}/commits",
+            get(code::rest::list_commits),
+        )
+        .route("/v1/apps/{app}/repos/{repo}/diff", get(code::rest::get_diff))
+        .route(
+            "/v1/apps/{app}/repos/{repo}/branches",
+            post(code::rest::create_branch),
+        )
+        .route("/v1/apps/{app}/repos/{repo}/file", axum::routing::put(code::rest::put_file))
+        .route(
+            "/v1/apps/{app}/repos/{repo}/merge",
+            post(code::rest::merge_branch),
+        )
         .merge(
             Router::new()
                 .route(

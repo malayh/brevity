@@ -308,7 +308,7 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 
 ---
 
-### Phase 3 — Code REST APIs (Browse, Diffs, Atomic File Commit, and Merge) · deps: P1, P2 · —
+### Phase 3 — Code REST APIs (Browse, Diffs, Atomic File Commit, and Merge) · deps: P1, P2 · ✅ DONE
 
 **Deliverables:**
 - Extend `crates/brevityd/src/code/rest.rs` and wire the remaining 8 routes in [control/mod.rs](file:///home/malay/Code/brevity/crates/brevityd/src/control/mod.rs):
@@ -332,10 +332,10 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
   5. `POST /merge` completes both fast-forward and 3-way merges cleanly, returns `409` with exact `conflicts` paths on overlapping edits, and returns `403` when an agent token passes `delete_source: true`.
 
 **Checklist:**
-- [ ] All 9 Code REST endpoints implemented and routed
-- [ ] Author resolution works for `User`, `RootAdmin`, and `Token`
-- [ ] Atomic `PUT /file` and `POST /merge` implemented with temp-index drop guard
-- [ ] Integration tests in `p_code_rest.rs` pass
+- [x] All 9 Code REST endpoints implemented and routed
+- [x] Author resolution works for `User`, `RootAdmin`, and `Token`
+- [x] Atomic `PUT /file` and `POST /merge` implemented with temp-index drop guard
+- [x] Integration tests in `p_code_rest.rs` pass
 
 ---
 
