@@ -130,6 +130,10 @@ impl ApiClient {
         })
     }
 
+    pub fn is_agent(&self) -> bool {
+        is_agent_token(self.token.as_deref())
+    }
+
     fn resolve_url(&self, path: &str) -> String {
         let needs_tenant = self.default_tenant.is_some()
             && !path.starts_with("/v1/tenants")

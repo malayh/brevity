@@ -279,7 +279,7 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 
 ---
 
-### Phase 2 — Git Smart HTTP Server and `brevity repo` CLI · deps: P1 · —
+### Phase 2 — Git Smart HTTP Server and `brevity repo` CLI · deps: P1 · ✅ DONE
 
 **Deliverables:**
 - Implement `crates/brevityd/src/code/smart_http.rs`: `GitPrincipal` (Basic + Bearer auth with `WWW-Authenticate` on `401`), `/v1/git/{tenant}/{app}/{repo_seg}/info/refs`, `/git-upload-pack`, `/git-receive-pack`, `Git-Protocol` forwarding, and streaming gzip decode with `BREVITY_GIT_MAX_PUSH_BYTES` cap.
@@ -300,11 +300,11 @@ All endpoints accept `?tenant=<slug>` (for user JWT and `brv_pat_...`), enforce 
 - `cargo test -p brevity-cli` proves `brevity repo credential-helper` matches only the configured Brevity host and `/v1/git/` path and outputs valid Git credential lines.
 
 **Checklist:**
-- [ ] `GitPrincipal` Basic + Bearer extractor implemented
-- [ ] Smart HTTP `info/refs`, `git-upload-pack`, and `git-receive-pack` streaming handlers implemented
-- [ ] Agent force-push and branch-delete rejection checked
-- [ ] `brevity repo` CLI subcommands (`ls`, `url`, `clone`, `credential-helper`, `auth-setup`) implemented
-- [ ] Integration tests in `p_code_git_http.rs` and CLI tests pass
+- [x] `GitPrincipal` Basic + Bearer extractor implemented
+- [x] Smart HTTP `info/refs`, `git-upload-pack`, and `git-receive-pack` streaming handlers implemented
+- [x] Agent force-push and branch-delete rejection checked
+- [x] `brevity repo` CLI subcommands (`ls`, `url`, `clone`, `credential-helper`, `auth-setup`) implemented
+- [x] Integration tests in `p_code_git_http.rs` and CLI tests pass
 
 ---
 

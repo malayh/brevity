@@ -36,6 +36,36 @@ pub fn git_command(git_bin: &str) -> Command {
     cmd
 }
 
+pub fn git_repo_command(git_bin: &str, repo_path: &Path) -> Command {
+    let mut cmd = git_command(git_bin);
+    cmd.arg("--git-dir").arg(repo_path);
+    cmd
+}
+
+pub async fn resolve_head_sha(
+    git_bin: &str,
+    repo_path: &Path,
+) -> Result<Option<String>, BrevityError> {
+    let mut cmd = git_repo_command(git_bin, repo_path);
+    cmd.args(["rev-parse", "--verify", "-q", "HEAD"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let output = tokio::time::timeout(GIT_PLUMBING_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| BrevityError::GatewayTimeout("git rev-parse timed out".to_owned()))?
+        .map_err(|e| BrevityError::Internal(format!("failed to execute git rev-parse: {e}")))?;
+    if !output.status.success() {
+        return Ok(None);
+    }
+    let sha = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    if sha.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(sha))
+    }
+}
+
 pub async fn check_git_version(git_bin: &str) -> Result<(), String> {
     let mut cmd = git_command(git_bin);
     cmd.arg("--version")

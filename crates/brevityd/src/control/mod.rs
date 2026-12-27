@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header::{
     ACCEPT_RANGES, AUTHORIZATION, CONTENT_DISPOSITION, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_MATCH,
     IF_NONE_MATCH, RANGE,
@@ -261,6 +261,23 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/v1/apps/{app}/fs/rename", post(fs_http::rename_path))
         .route("/v1/apps/{app}/fs/mkdir/{*path}", post(fs_http::mkdir_path))
+        .route("/v1/apps/{app}/repos", get(code::rest::list_repos))
+        .merge(
+            Router::new()
+                .route(
+                    "/v1/git/{tenant}/{app}/{repo}/info/refs",
+                    get(code::smart_http::info_refs),
+                )
+                .route(
+                    "/v1/git/{tenant}/{app}/{repo}/git-upload-pack",
+                    post(code::smart_http::upload_pack),
+                )
+                .route(
+                    "/v1/git/{tenant}/{app}/{repo}/git-receive-pack",
+                    post(code::smart_http::receive_pack),
+                )
+                .layer(DefaultBodyLimit::disable()),
+        )
         .route(
             "/v1/tenants/{tenant}/recovery",
             post(pitr::api::start_recovery),

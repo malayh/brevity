@@ -1,4 +1,5 @@
 mod client;
+mod repo;
 mod wizard;
 
 use std::fs;
@@ -17,6 +18,7 @@ use brevity_core::machine_config::{MachinePolicy, MachinePreset};
 use brevity_core::manifest::Manifest;
 
 use crate::client::{default_grpc_url_from_api, is_agent_token, ApiClient, CliConfig};
+use crate::repo::{run_repo_action, RepoAction};
 use crate::wizard::{run_login, run_machine_setup, LoginOpts, MachineSetupOpts};
 use brevity_cli::machine::{
     attach, browse_cli, browser_ext, browser_host, client_exec, client_screen, client_tunnel,
@@ -89,6 +91,10 @@ enum Command {
     Fs {
         #[command(subcommand)]
         action: FsAction,
+    },
+    Repo {
+        #[command(subcommand)]
+        action: RepoAction,
     },
     Mount {
         mountpoint: PathBuf,
@@ -1438,6 +1444,9 @@ async fn main() -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&resp)?);
             }
         },
+        Command::Repo { action } => {
+            run_repo_action(action, url, token, default_tenant.clone()).await?;
+        }
         Command::Mount {
             mountpoint,
             app,
