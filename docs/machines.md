@@ -218,7 +218,31 @@ brevity machine tunnel my-laptop --service docker --local unix:///tmp/remote-doc
 brevity machine tunnel my-laptop --remote 127.0.0.1:3000 --local 127.0.0.1:13000
 ```
 
-Expose the machine browser over Chrome DevTools Protocol (CDP):
+### Browser Extension, Humanized Browsing, and CDP Tunnels
+
+For zero-prompt control of an existing browser profile, install the Brevity Manifest V3 extension and Native Messaging host on the enrolled machine:
+
+```bash
+brevity machine browser-ext install
+brevity machine browser-ext status
+```
+
+Load `~/.brevity/extension` as an unpacked extension in `brave://extensions` or `chrome://extensions`. The extension popup exposes four live controls: **Humanize CDP**, **Dedicated window**, **Visual cursor**, and **Pause agent access** (returns `503 browser_paused`).
+
+Drive the connected browser without opening a local tunnel using `brevity machine browse`. Page reads run in an isolated world with no debugger attached. Input actions attach `chrome.debugger` on demand and detach 4 seconds after the last action:
+
+```bash
+brevity machine browser my-laptop --list
+brevity machine browse open my-laptop https://example.com
+brevity machine browse read my-laptop --tab 42 --mode interactive
+brevity machine browse scroll-read my-laptop --tab 42 --steps 3
+brevity machine browse click my-laptop --tab 42 --ref e12
+brevity machine browse type my-laptop "hello world" --tab 42 --ref e15 --enter
+brevity machine browse shot my-laptop --tab 42 -o page.png
+brevity machine browse close my-laptop --tab 42
+```
+
+For raw CDP tools (`agent-browser`, Playwright, or Chrome DevTools MCP), start a local CDP proxy (pass `--browser <label>` when multiple browsers connect):
 
 ```bash
 brevity machine browser my-laptop --local-port 9222
@@ -292,7 +316,7 @@ Both `brevityd` and `brevity machine daemon` send `20s` HTTP/2 keepalive pings a
 
 ## Tenant Web UI
 
-The Tenant Web UI (`http://127.0.0.1:6623`) uses a tenant-first layout with five top-level surfaces: `Overview`, `Files`, `Blobs`, `Database`, and `Machines`. `Files`, `Blobs`, `Database`, and `Overview` show all resources in the selected tenant and provide a multi-select app filter in the upper bar.
+The Tenant Web UI (`http://127.0.0.1:6623`) uses a responsive desktop and mobile layout with six top-level surfaces: `Overview`, `Files`, `Blobs`, `Database`, `Code`, and `Machines`. On narrow viewports, navigation collapses into slide-over drawers with 44px touch targets. `Files`, `Blobs`, `Database`, `Code`, and `Overview` show resources across the selected tenant and provide a multi-select app filter in the upper bar.
 
 The `Machines` surface provides browser controls for the connected fleet:
 
@@ -301,5 +325,5 @@ The `Machines` surface provides browser controls for the connected fleet:
 - **Overview and leases:** Shows machine metadata, offered capabilities, active surface leases (`Acquire`, `Release`, and tenant-owner `Force release`), recent machine audit events, and machine revoke.
 - **Terminal:** Opens a live interactive PTY shell over a single-use WebSocket ticket (`POST /v1/machines/{machine}/ws-ticket`) and supports streaming one-shot NDJSON `Exec`.
 - **Remote Files:** Browses declared `fs.roots` with `[RW]` and `[RO]` badges and blocks writes on `RO` roots. Edits text files in Monaco with `ETag` validation and uses signed temporary URLs for media preview and downloads.
-- **Screen and Clipboard:** Probes `GET /screen/info` and opens Live VNC in `View-Only` mode until the user activates `Control`. Sends Snapshot clicks and keys, and reads or writes the remote clipboard.
+- **Screen and Clipboard:** Probes `GET /screen/info` and opens Live VNC in `View-Only` mode until the user activates `Control`. Supports full-viewport and native browser fullscreen VNC with `Fit` and `1:1` scaling. Also provides a floating mobile toolbar (touch text input, modifier keys, clipboard sheet), Snapshot clicks and keys, and remote clipboard read/write.
 - **Services and Browser:** Shows declared TCP and Unix services with ready-to-copy `brevity machine tunnel` and `attach` commands. Calls `POST /browser/ensure` to start or inspect remote Chrome DevTools Protocol (CDP).

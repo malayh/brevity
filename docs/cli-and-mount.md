@@ -1,6 +1,6 @@
 # CLI and FUSE Mount Guide
 
-The `brevity` CLI provides commands for authentication, manifests, database queries, blobs, files, FUSE mounts, and point-in-time recovery.
+The `brevity` CLI provides commands for authentication, manifests, database queries, blobs, files, FUSE mounts, Git code repositories, machines, and point-in-time recovery.
 
 ## Global Options and Configuration
 
@@ -55,7 +55,7 @@ brevity token create \
   --name crm-demo \
   --apps crm \
   --machines inherit_apps \
-  --caps db:migrate,db:read,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write \
+  --caps db:migrate,db:read,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write,code:read,code:write \
   --expires-in-hours 24
 
 brevity token ls --tenant acme
@@ -223,7 +223,22 @@ brevity machine fs mkdir my-laptop code/tmp
 brevity machine fs rm my-laptop code/out.txt
 
 brevity machine tunnel my-laptop --service ollama --local 127.0.0.1:11434
+brevity machine browser-ext install
+brevity machine browser-ext status
+brevity machine browser-ext uninstall
+brevity machine browser my-laptop --list
 brevity machine browser my-laptop --local-port 9222
+brevity machine browse tabs my-laptop
+brevity machine browse open my-laptop https://example.com
+brevity machine browse navigate my-laptop https://example.com/docs --tab 42
+brevity machine browse read my-laptop --tab 42 --mode interactive
+brevity machine browse scroll-read my-laptop --tab 42 --steps 3
+brevity machine browse click my-laptop --tab 42 --ref e12
+brevity machine browse type my-laptop "hello" --tab 42 --ref e15 --enter
+brevity machine browse scroll my-laptop --tab 42 --dy 500
+brevity machine browse key my-laptop Enter --tab 42
+brevity machine browse shot my-laptop --tab 42 -o page.png
+brevity machine browse close my-laptop --tab 42
 brevity machine screen info my-laptop
 brevity machine screen shot my-laptop --format png --max-width 1280 -o shot.png
 brevity machine screen click my-laptop 640 360

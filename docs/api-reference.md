@@ -4,7 +4,7 @@ Brevity exposes four network listeners from `brevityd`.
 
 | Listener | Default address | Protocol | Purpose |
 | --- | --- | --- | --- |
-| Control and data HTTP | `:8080` | HTTP/1.1 + WS | Auth, tenants, apps, REST CRUD, raw SQL, HTTP Blob, HTTP FS, Machines HTTP/WS, PITR |
+| Control and data HTTP | `:8080` | HTTP/1.1 + WS | Auth, tenants, apps, REST CRUD, raw SQL, HTTP Blob, HTTP FS, Git Smart HTTP, Code REST, Machines HTTP/WS, PITR |
 | PostgreSQL wire proxy | `:5433` | PostgreSQL TLS | Native `psql` and SQL driver access |
 | S3 SigV4 gateway | `:9001` | S3 HTTP | Native AWS SDK and `boto3` blob access |
 | Filesystem and machine gRPC | `:50051` | gRPC | `brevity mount` Linux FUSE client and `brevity machine daemon` reverse tunnel |
@@ -35,6 +35,13 @@ Exchanges an email and password for a user bearer token.
 
 Body: `{"email": "admin@example.com", "password": "<secret>"}`
 
+### `GET /v1/auth/me` and Personal CLI Tokens (`/v1/auth/tokens`)
+
+- `GET /v1/auth/me`: returns the authenticated user or token identity and tenant memberships.
+- `POST /v1/auth/tokens`: mints a non-expiring, revocable personal CLI token (`brv_pat_...`). Body: `{"name": "laptop"}`.
+- `GET /v1/auth/tokens`: lists the caller's personal CLI tokens.
+- `DELETE /v1/auth/tokens/{id}`: revokes a personal CLI token.
+
 ## Tenants, Users, Tokens, and Audit
 
 | Method and path | Auth requirement | Description |
@@ -54,7 +61,7 @@ Body: `{"email": "admin@example.com", "password": "<secret>"}`
 | --- | --- | --- |
 | `POST /v1/apps/apply` | `db:migrate` | Applies a parsed `.brevity` manifest JSON payload |
 | `GET /v1/apps` | Any tenant access | Lists apps in the tenant |
-| `GET /v1/apps/{app}` | App scope | Returns app details, buckets, and applied migrations |
+| `GET /v1/apps/{app}` | App scope | Returns app details, buckets, dirs, repos, and applied migrations |
 | `GET /v1/apps/{app}/migrations` | App scope | Returns migration version history and checksums |
 
 ## Database HTTP API
@@ -197,6 +204,7 @@ All machine runtime endpoints require a caller authorized for the machine's tena
 | `GET /v1/machines` | `machine:read` | Lists machines. Query: `status`, `tag`, `app`, `service` |
 | `GET /v1/machines/{machine}` | `machine:read` | Returns machine metadata, roots, services, and active leases |
 | `POST /v1/machines/{machine}/ping` | `machine:read` | Sends a live heartbeat round-trip. Query: `wait` |
+| `POST /v1/machines/{machine}/ws-ticket` | Caller matching target WS cap | Mints a single-use short-lived WebSocket ticket for browser PTY or VNC connections |
 | `DELETE /v1/machines/{machine}` | Owner, member, or root key | Revokes the machine credential and closes its active tunnel |
 | `POST /v1/machines/{machine}/leases` | `machine:lease` | Acquires or renews a lease on `all`, `screen`, `browser`, `exec`, or `fs` |
 | `GET /v1/machines/{machine}/leases` | `machine:read` | Lists active leases on the machine |
@@ -210,7 +218,8 @@ All machine runtime endpoints require a caller authorized for the machine's tena
 | `POST /v1/machines/{machine}/fs/mkdir/{*path}` | `machine:fs:write` | Creates a directory on the machine |
 | `POST /v1/machines/{machine}/fs/rename` | `machine:fs:write` | Renames a path on the machine |
 | `GET /v1/machines/{machine}/tunnel` | `machine:tunnel` (WebSocket) | Opens a binary TCP or Unix socket tunnel (`?service=<name>` or `?target=<addr>`) |
-| `POST /v1/machines/{machine}/browser/ensure` | `machine:tunnel` | Attaches to or launches Chrome, Brave, or Chromium with CDP enabled |
+| `POST /v1/machines/{machine}/browser/ensure` | `machine:tunnel` | Attaches to or starts Chrome, Brave, or Chromium with CDP enabled, or resolves a connected extension browser |
+| `POST /v1/machines/{machine}/browser/action` | `machine:tunnel` | Runs zero-tunnel humanized browser extension actions (`tabs`, `open`, `close`, `navigate`, `read`, `scroll_read`, `click`, `type`, `scroll`, `key`, `shot`) |
 | `GET /v1/machines/{machine}/screen/info` | `machine:screen:read` | Returns display width, height, backend, and control status |
 | `GET /v1/machines/{machine}/screen/screenshot` | `machine:screen:read` | Returns a PNG or JPEG screenshot with `X-Screen-*` and `X-Image-*` headers |
 | `POST /v1/machines/{machine}/screen/input` | `machine:screen:control` | Dispatches pointer or keyboard input |

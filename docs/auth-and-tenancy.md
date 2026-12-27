@@ -23,8 +23,10 @@ All Postgres identifiers stay under the 63-byte Postgres limit. Virtual S3 bucke
 ## Authentication modes
 
 1. **Root key (`BREVITY_ROOT_KEY`):** Send `Authorization: Bearer <root_key>` to bootstrap the first admin user (`POST /v1/bootstrap/admin`) or manage tenants directly.
-2. **User session JWT:** Authenticate via `POST /v1/auth/login` with email and Argon2id-verified password. Returns a 24-hour HS256 JWT derived from `BREVITY_MASTER_KEY` for control-plane endpoints (`/v1/tenants`, `/v1/tenants/{t}/users`, `/v1/tenants/{t}/tokens`, `/v1/tenants/{t}/recovery`).
-3. **Runtime capability token (`brv_<prefix>_<secret>`):** Mint via `POST /v1/tenants/{tenant}/tokens` or `brevity token create`. Bound to `(tenant_id, user_id, agent_id, app_scopes, capabilities)`. Stored as a SHA-256 hash.
+2. **User session JWT:** Authenticate via `POST /v1/auth/login` with email and Argon2id-verified password. Returns a 24-hour HS256 JWT derived from `BREVITY_MASTER_KEY` for Web UI and control-plane endpoints (`/v1/tenants`, `/v1/tenants/{t}/users`, `/v1/tenants/{t}/tokens`, `/v1/tenants/{t}/recovery`).
+3. **Personal CLI token (`brv_pat_<prefix>_<secret>`):** Minted by `brevity login` via `POST /v1/auth/tokens`. Non-expiring, revocable per device, stored as a SHA-256 hash, and carries the user's tenant roles for CLI, FUSE mount, Git Smart HTTP, and Machines.
+4. **Runtime agent capability token (`brv_<prefix>_<secret>`):** Mint via `POST /v1/tenants/{tenant}/tokens` or `brevity token create`. Bound to `(tenant_id, user_id, agent_id, app_scopes, machine_scopes, capabilities)`. Stored as a SHA-256 hash.
+5. **Machine credentials (`brv_join_...` and `brv_mach_...`):** Single- or multi-use join tokens enroll machines via `POST /v1/machines/enroll` and exchange for a machine-only credential (`brv_mach_...`) scoped solely to `MachineService::Session`.
 
 ## Capabilities
 
@@ -41,13 +43,22 @@ All Postgres identifiers stay under the 63-byte Postgres limit. Virtual S3 bucke
 | `code:write` | Push commits, create branches, commit single files, and merge branches in permitted apps' Git repositories. Implies `code:read`. Blocks force-push and branch deletion for agent tokens. |
 | `direct:pg` | Direct TLS Postgres wire proxy access (`:5433`) using the `brv_...` token as password. Requires `db:read` or `db:write`. |
 | `direct:s3` | Generates `s3_access_key` (`brv_<16hex>`) and AES-256-GCM encrypted `s3_secret_key` for the S3 SigV4 gateway (`:9001`). |
+| `machine:read` | List, inspect, ping machines, and inspect leases. |
+| `machine:exec` | Run commands and open interactive PTY shells on permitted machines. |
+| `machine:fs:read` | List and read declared filesystem roots on permitted machines (HTTP and FUSE). |
+| `machine:fs:write` | Write, create, rename, and delete files under writable roots on permitted machines. |
+| `machine:tunnel` | Open TCP or Unix socket tunnels, attach browser CDP proxies, and run zero-tunnel extension `browse` actions. |
+| `machine:screen:read` | Inspect display info, take screenshots, and view VNC streams in view-only mode. |
+| `machine:screen:control` | Send pointer and keyboard input over `/screen/input` and interactive VNC. |
+| `machine:clipboard` | Read and write UTF-8 clipboard text on permitted machines. |
+| `machine:lease` | Acquire and release exclusive TTL surface leases (`all`, `screen`, `browser`, `exec`, `fs`). |
 
-## App scopes
+## App and machine scopes
 
-Each capability token declares an `app_scopes` JSON object:
+Each capability token declares `app_scopes` and `machine_scopes`:
 
-- All apps in the tenant: `{"mode":"all"}` (`--apps '*'`)
-- Specific app subset: `{"mode":"list","apps":["crm","billing"]}` (`--apps crm,billing`)
+- **App scopes:** all apps (`{"mode":"all"}`, `--apps '*'`) or an explicit list (`{"mode":"list","apps":["crm","billing"]}`, `--apps crm,billing`).
+- **Machine scopes:** inherit app bindings (`--machines inherit_apps`), all tenant machines (`--machines '*'`), an explicit slug list (`--machines m1,m2`), a tag filter (`--machines tag:gpu`), or none (`--machines none`).
 
 ## Security invariants
 

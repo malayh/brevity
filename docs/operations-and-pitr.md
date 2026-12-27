@@ -31,10 +31,14 @@ Configure `brevityd` through environment variables.
 | `BREVITY_BACKUP_S3_PATH` | No | `/pgbackrest` | Repository prefix inside the backup S3 bucket |
 | `BREVITY_BACKUP_S3_URI_STYLE` | No | `path` | S3 URI style (`path` or `host`) for `pgBackRest` |
 | `BREVITY_FS_ROOT` | No | `./.local/fs` | Local root directory for tenant filesystems (created mode `0700`) |
+| `BREVITY_GIT_ROOT` | No | `./.local/git` | Local root directory for bare app Git repositories (created mode `0700`) |
+| `BREVITY_GIT_BIN` | No | `git` | Path to the `git` binary used for Smart HTTP and Code REST operations |
+| `BREVITY_GIT_MAX_PUSH_BYTES` | No | `134217728` | Maximum HTTP body size in bytes for `git-receive-pack` pushes (default 128 MiB) |
 | `BREVITY_RECOVERY_DIR` | No | `./.local/recovery` | Scratch directory for ephemeral PITR PostgreSQL instances (mode `0700`) |
 | `BREVITY_PGBACKREST_STANZA` | No | `brevity` | `pgBackRest` stanza name |
 | `BREVITY_PGBACKREST_BIN` | No | `pgbackrest` | Path to the `pgbackrest` binary |
 | `BREVITY_PG_BIN_DIR` | No | Auto-detected | Directory containing `postgres`, `pg_dump`, and `pg_restore` |
+| `BREVITY_CORS_ORIGINS` | No | `http://localhost:6623,http://127.0.0.1:6623` | Comma-separated allowed browser origins for the Tenant Web UI |
 | `RUST_LOG` | No | None | Tracing filter (for example `brevityd=info,tower_http=info`) |
 
 Generate strong secrets before deploying outside local development:
@@ -134,11 +138,12 @@ brevity recovery cleanup --tenant acme <job-id>
 
 - **Cross-schema foreign keys:** An app-scoped promote renames schemas. Foreign keys pointing into or out of the restored app schema from another app schema require a tenant-scoped recovery instead of an app-scoped recovery.
 - **Recent writes and WAL archiving:** `brevityd` runs `SELECT pg_switch_wal()` on the primary before invoking `pgbackrest restore` and waits up to 5 seconds for the archiver count to advance. This lets recent writes recover immediately without waiting for `archive_timeout` (60 seconds in [deploy/postgres/postgresql.conf](../deploy/postgres/postgresql.conf)).
-- **Blob and filesystem recovery:** PITR covers PostgreSQL data only. Blobs and filesystem paths follow standard object and POSIX semantics.
+- **Blob, filesystem, and Git recovery:** PITR covers PostgreSQL data only. Blobs, filesystem paths, and bare Git repositories under `BREVITY_GIT_ROOT` follow standard object, POSIX, and Git backup semantics.
 
 ## Troubleshooting
 
 - **`/healthz` reports `s3` error:** Confirm MinIO or your S3 endpoint is reachable from `brevityd` and that `BREVITY_S3_BUCKET` exists.
+- **`/healthz` reports `git` error:** Confirm that the `brevityd` container includes `git` (`BREVITY_GIT_BIN`) and can write to `BREVITY_GIT_ROOT`.
 - **PITR job fails with `no backup found`:** Run `docker compose exec -u postgres postgres pgbackrest --stanza=brevity info` and take an initial full backup if missing.
 - **PITR job fails with `cannot run postgres as root`:** Run `brevityd` as a non-root user. The bundled `deploy/brevityd/Dockerfile` runs as user `brevity` (uid `10001`).
 - **`brevity mount` fails with `permission denied` on `/dev/fuse`:** Pass `--device /dev/fuse --cap-add SYS_ADMIN` (and `--security-opt apparmor:unconfined` on AppArmor hosts) to the container running `brevity mount`.

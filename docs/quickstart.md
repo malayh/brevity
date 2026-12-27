@@ -17,7 +17,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Verify that Postgres, MinIO, and the local filesystem volume are ready:
+Verify that Postgres, MinIO, local filesystem storage, and Git storage are ready:
 
 ```bash
 curl -sf http://127.0.0.1:8080/healthz
@@ -26,7 +26,7 @@ curl -sf http://127.0.0.1:8080/healthz
 The server returns:
 
 ```json
-{"db":"ok","s3":"ok","fs":"ok"}
+{"db":"ok","s3":"ok","fs":"ok","git":"ok"}
 ```
 
 ## 2. Run the containerized agent demo
@@ -69,7 +69,7 @@ brevity token create \
   --tenant acme \
   --agent crm-bot \
   --apps crm \
-  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write
+  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write,code:read,code:write
 ```
 
 Save the returned `token`, `s3_access_key`, and `s3_secret_key`. Brevity displays raw token secrets once.
@@ -117,6 +117,14 @@ brevity fs put crm imports/sample.txt sample.txt
 brevity fs cat crm imports/sample.txt
 ```
 
+Clone and push an app Git repository (declared with `[[repos]]`, for example in `example/agents.brevity`):
+
+```bash
+brevity apply example/agents.brevity
+brevity repo ls agents
+brevity repo clone agents assistant /tmp/assistant
+```
+
 ## 5. Open the Tenant Web UI (port `6623`)
 
 `docker compose up -d --build` also starts the `ui` container on `http://127.0.0.1:6623` (served by Node without Nginx; `brevityd` allows cross-origin requests via `BREVITY_CORS_ORIGINS`).
@@ -130,7 +138,7 @@ curl -sf -X POST http://127.0.0.1:8080/v1/tenants/acme/users \
   -d '{"email":"priya@acme.dev","password":"password123","role":"owner"}'
 ```
 
-Inside the Tenant UI you can browse and edit app files in Monaco, inspect read-only blobs with presigned links, and manage database tables across Grid, List, Kanban, Gallery, Calendar, Form, SQL Console, and Schema ERD views.
+The responsive Tenant Web UI works on desktop and mobile. Browse and edit app files in Monaco and inspect read-only blobs with presigned links. Manage database tables in Grid, List, Kanban, Gallery, Calendar, Form, SQL Console, and Schema ERD views. Use `Code` to browse and merge app Git repos, and use `Machines` for PTY shells, remote files, fullscreen VNC, and leases.
 
 ## Local Rust development mode
 

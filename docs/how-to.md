@@ -64,7 +64,7 @@ services:
       - caddy_config:/config
 
   brevity-postgres:
-    image: ghcr.io/malayh/brevity-postgres:1.1.1
+    image: ghcr.io/malayh/brevity-postgres:1.4.0
     restart: unless-stopped
     environment:
       POSTGRES_USER: brevity
@@ -88,7 +88,7 @@ services:
       retries: 20
 
   brevityd:
-    image: ghcr.io/malayh/brevityd:1.1.1
+    image: ghcr.io/malayh/brevityd:1.4.0
     restart: unless-stopped
     depends_on:
       brevity-postgres:
@@ -129,13 +129,13 @@ services:
       - brevity_git:/var/lib/brevity/git
       - brevity_recovery:/var/lib/brevity/recovery
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz | grep -q '\"fs\":\"ok\"'"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:8080/healthz | grep -q '\"git\":\"ok\"'"]
       interval: 10s
       timeout: 5s
       retries: 20
 
   brevity-ui:
-    image: ghcr.io/malayh/brevity-ui:1.0.1
+    image: ghcr.io/malayh/brevity-ui:1.4.0
     restart: unless-stopped
     depends_on:
       brevityd:
@@ -188,7 +188,7 @@ curl -sf https://api.bv.example.com/healthz
 Expected output:
 
 ```json
-{"db":"ok","s3":"ok","fs":"ok"}
+{"db":"ok","s3":"ok","fs":"ok","git":"ok"}
 ```
 
 Schedule periodic `pgBackRest` backups with cron or Ofelia:
@@ -365,7 +365,7 @@ brevity token create \
   --name ops-container \
   --apps '*' \
   --machines '*' \
-  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write,machine:read,machine:exec,machine:fs:read,machine:fs:write,machine:tunnel,machine:screen:read,machine:clipboard,machine:lease
+  --caps db:migrate,db:write,direct:pg,blob:read,blob:write,direct:s3,fs:read,fs:write,code:read,code:write,machine:read,machine:exec,machine:fs:read,machine:fs:write,machine:tunnel,machine:screen:read,machine:screen:control,machine:clipboard,machine:lease
 ```
 
 Save three fields from the JSON output:
@@ -427,7 +427,7 @@ brevity fs put crm notes/plan.md ./plan.md
 brevity fs cat crm notes/plan.md
 ```
 
-### 4. Access Database, Blobs, and Machines Inside the Container
+### 4. Access Database, Blobs, Code, and Machines Inside the Container
 
 - **Database (direct PostgreSQL driver or `psql`):**
   ```bash
@@ -449,6 +449,11 @@ brevity fs cat crm notes/plan.md
   ```bash
   brevity blob put crm attachments reports/report.pdf ./report.pdf
   brevity blob presign crm attachments reports/report.pdf --ttl-secs 900
+  ```
+- **Code (Git):**
+  ```bash
+  brevity repo ls
+  brevity repo clone agents assistant /tmp/assistant
   ```
 - **Machines (exec, shell, remote files, and tunnels):**
   ```bash
@@ -606,7 +611,7 @@ Start a local loopback VNC server on the machine:
 - X11 Linux: `x11vnc -localhost -rfbport 5900 -forever`
 - macOS: enable Screen Sharing in System Settings and grant Screen Recording and Accessibility permissions to `brevity`
 
-Access the screen and clipboard from CLI or the Tenant Web UI (`Machines` -> `Screen`):
+Access the screen and clipboard from CLI or the responsive Tenant Web UI (`Machines` -> `Screen`, including fullscreen VNC with `Fit`/`1:1` scaling and mobile touch/keyboard controls):
 
 ```bash
 brevity machine screen info my-laptop
@@ -663,7 +668,7 @@ brevity status crm
 
 To evolve the schema later, append a new `[[migrations]]` block with a new `id` (for example `0002_add_stage`). Never edit an already-applied migration, because `brevityd` verifies migration checksums and rejects drift.
 
-Open `https://ui.bv.example.com` to manage all tenant apps. Browse `Files` in Monaco, inspect `Blobs`, and view `Database` tables in Grid, List, Kanban, Gallery, Calendar, Form, SQL, and ERD modes.
+Open `https://ui.bv.example.com` on desktop or mobile to manage all tenant apps. Browse `Files` in Monaco, inspect `Blobs`, view `Database` tables in Grid, List, Kanban, Gallery, Calendar, Form, SQL, and ERD modes, browse and merge Git repos under `Code`, and manage `Machines`.
 
 ## Host App Code Repositories with Git
 
